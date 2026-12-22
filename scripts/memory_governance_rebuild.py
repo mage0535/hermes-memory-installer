@@ -362,18 +362,16 @@ LOW_VALUE_OBJECT_MARKERS = (
 )
 
 
+from cjk_fts import build_cjk_fts_match, expand_cjk_bigrams  # noqa: E402
+
+
 def build_query_terms(query: str) -> list[str]:
     return expanded_query_terms(query)
 
 
 def build_fts_query(query: str) -> str:
     terms = build_query_terms(query)
-    safe_terms = []
-    for term in terms:
-        cleaned = term.replace('"', " ").strip()
-        if cleaned:
-            safe_terms.append(f'"{cleaned}"')
-    return " OR ".join(safe_terms)
+    return build_cjk_fts_match(query, extra_terms=terms)
 
 
 def resolve_knowledge_notes_dir() -> Path:

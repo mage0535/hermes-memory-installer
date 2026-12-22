@@ -97,6 +97,9 @@ def install_memory_quality_cron(agent_home: Path) -> None:
     subprocess.run(["crontab", "-"], input=updated, text=True, check=True)
 
 SUPPORTED_SCRIPT_NAMES = [
+    "cjk_fts.py",
+    "memory_sidecar_mcp.py",
+    "openmausbot_memory_sync.py",
     "query_expansion.py",
     "memory_family_registry.py",
     "memory_governance_rebuild.py",
