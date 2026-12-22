@@ -10,7 +10,7 @@ In production, runtime scripts execute from `$AGENT_HOME/scripts`. The sibling `
 
 **A publishable, agent-agnostic memory sidecar for Hermes, Claude Code, Codex, Cursor, and similar agents.**
 
-[![Version](https://img.shields.io/badge/version-3.5.1-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.1)
+[![Version](https://img.shields.io/badge/version-3.5.2-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.2)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -23,7 +23,7 @@ In production, runtime scripts execute from `$AGENT_HOME/scripts`. The sibling `
 
 Memory Sidecar is an external memory system that runs next to an AI agent without patching the agent itself. It reads the agent's data directory, archives sessions, builds long-term knowledge, and injects relevant recall back into future work.
 
-Release `3.5.1` is the operational hardening release for the current public architecture:
+Release `3.5.2` is the operational hardening and memory-quality release for the current public architecture:
 
 - agent-agnostic install flow driven by `AGENT_HOME`
 - layered recall across hot, warm, cold, and curated knowledge notes
@@ -66,7 +66,7 @@ The sidecar is designed to improve memory in three concrete ways:
 
 ## Public Release Scope
 
-`v3.5.1` intentionally separates the generic sidecar from host-specific operations:
+`v3.5.2` intentionally separates the generic sidecar from host-specific operations:
 
 - Installed by default: the generic multi-agent sidecar runtime, installer, CLI, and memory skills.
 - In this repository but not installed by default: `memory_watermark.py` and `memory_snapshot_backup.py`.
@@ -75,10 +75,10 @@ Those two operational helpers are Hermes-oriented maintenance scripts with stron
 
 ## Requirements
 
-- Python `3.9+`
-- PostgreSQL `16`
-- [Hindsight](https://github.com/HindsightTechnologySolutions/hindsight) running and reachable
-- [gbrain](https://github.com/hi-ogawa/gbrain) running and reachable
+- Python `3.9+` (tested through `3.14`)
+- PostgreSQL `16+` (tested through PostgreSQL `18`) with `pgvector`
+- [Hindsight](https://github.com/hindsightai/hindsight) running and reachable (`HINDSIGHT_URL`, default `http://localhost:8890`)
+- [gbrain](https://github.com/garrytan/gbrain) running and reachable (`GBRAIN_URL`, default `http://localhost:8787`)
 - An agent data directory containing `state.db` and session files
 
 Supported examples:
@@ -146,7 +146,7 @@ python3 "$AGENT_HOME/scripts/sidecar_acceptance_check.py"
 
 ## Installed Script Set
 
-The public installer deploys 28 runtime, support, and observability scripts into `$AGENT_HOME/scripts/`.
+The public installer deploys 43 runtime, support, and observability scripts into `$AGENT_HOME/scripts/`.
 
 Entry scripts:
 
@@ -327,6 +327,13 @@ python3 "$AGENT_HOME/scripts/sidecar_acceptance_check.py"
 
 ## Changelog
 
+### v3.5.2 (2026-12-22)
+
+- added privacy-safe synthetic & private memory evaluation registries (`memory_eval`), additive `governance` policy metadata, dry-run-first `gbrain_edges` planning, and `memory_ops` operator reporting
+- added canonical path resolution (`runtime_paths.py`) and explicit `HINDSIGHT_URL` / `GBRAIN_URL` environment overrides for remote/dual-host deployments
+- updated upstream project links (`hindsightai/hindsight`, `garrytan/gbrain`), PostgreSQL `16–18` compatibility docs, and observability Compose templates (Prometheus `v3.17.0`, Grafana `13.4.1`)
+- aligned version metadata and installed script count (`43` scripts) across installer, docs, and release notes; see [docs/release-v3.5.2.md](docs/release-v3.5.2.md)
+
 ### v3.5.1 (2026-06-26)
 
 - added local action-needed webhook receiver with optional external forwarding
@@ -372,8 +379,8 @@ For the short GitHub release summary, see [docs/release-v3.5.1.md](docs/release-
 Reference projects:
 
 - [Hermes Agent](https://github.com/NousResearch/hermes-agent)
-- [Hindsight](https://github.com/HindsightTechnologySolutions/hindsight)
-- [gbrain](https://github.com/hi-ogawa/gbrain)
+- [Hindsight](https://github.com/hindsightai/hindsight)
+- [gbrain](https://github.com/garrytan/gbrain)
 - [Knowledge-and-Memory-Management](https://github.com/mage0535/Knowledge-and-Memory-Management)
 
 Community and user feedback sources that shaped the current public package:

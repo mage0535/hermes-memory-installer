@@ -1,4 +1,4 @@
-"""Environment checks for Memory Sidecar v3.5.1."""
+"""Environment checks for Memory Sidecar v3.5.2."""
 
 from __future__ import annotations
 

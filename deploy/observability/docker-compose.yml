@@ -1,6 +1,6 @@
 services:
   prometheus:
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v3.17.0
     container_name: hermes-prometheus
     restart: unless-stopped
     network_mode: host
@@ -14,7 +14,7 @@ services:
       - hermes_prometheus_data:/prometheus
 
   grafana:
-    image: grafana/grafana:11.1.4
+    image: grafana/grafana:13.4.1
     container_name: hermes-grafana
     restart: unless-stopped
     network_mode: host

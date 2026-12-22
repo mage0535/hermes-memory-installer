@@ -6,7 +6,7 @@ v3.5.2 新增公开合成/生产私有双注册表、五项记忆质量指标、
 
 **面向 Hermes、Claude Code、Codex、Cursor 等智能体的可发布外挂记忆体。**
 
-[![Version](https://img.shields.io/badge/version-3.5.1-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.1)
+[![Version](https://img.shields.io/badge/version-3.5.2-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.2)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -19,7 +19,7 @@ v3.5.2 新增公开合成/生产私有双注册表、五项记忆质量指标、
 
 Memory Sidecar 是一个运行在智能体旁边的外置记忆系统。它不修改智能体核心代码，而是读取智能体的数据目录，归档会话、沉淀长期知识，并在后续任务中把相关记忆重新注入上下文。
 
-`v3.5.1` 是当前公开版的稳定性和可观测性增强版本，重点解决：
+`v3.5.2` 是当前公开版的稳定性、记忆质量评估与可观测性增强版本，重点解决：
 
 - 多智能体安装路径统一由 `AGENT_HOME` 驱动
 - 会话、Hindsight、gbrain、知识笔记的分层召回
@@ -60,10 +60,10 @@ Memory Sidecar 的目标是把记忆能力从智能体主进程中解耦出来�
 
 ## 依赖要求
 
-- Python `3.9+`
-- PostgreSQL `16`
-- [Hindsight](https://github.com/HindsightTechnologySolutions/hindsight)
-- [gbrain](https://github.com/hi-ogawa/gbrain)
+- Python `3.9+`（已验证至 `3.14`）
+- PostgreSQL `16+`（已验证至 PostgreSQL `18`）与 `pgvector`
+- [Hindsight](https://github.com/hindsightai/hindsight)（支持 `HINDSIGHT_URL`，默认 `http://localhost:8890`）
+- [gbrain](https://github.com/garrytan/gbrain)（支持 `GBRAIN_URL`，默认 `http://localhost:8787`）
 - 一个包含 `state.db` 和会话文件的智能体数据目录
 
 适配目标包括：
@@ -264,6 +264,12 @@ python3 "$AGENT_HOME/scripts/sidecar_acceptance_check.py"
 
 ## 更新记录
 
+### v3.5.2 (2026-12-22)
+
+- 新增公开合成与生产私有双注册表评估（`memory_eval`）、独立治理策略元数据（`governance`）、默认 dry-run 的 `gbrain_edges` 补边规划与 `memory_ops` 运维报告。
+- 新增统一路径解析（`runtime_paths.py`），并支持通过 `HINDSIGHT_URL` / `GBRAIN_URL` 适配跨机/双机部署。
+- 修复上游仓库链接（`hindsightai/hindsight`、`garrytan/gbrain`），更新 PostgreSQL `16–18` 兼容说明与 Prometheus `v3.17.0` / Grafana `13.4.1` 模板。
+
 ### v3.5.1 (2026-06-26)
 
 - 统一安装器、CLI、文档和发布说明版本号。
@@ -299,8 +305,8 @@ python3 "$AGENT_HOME/scripts/sidecar_acceptance_check.py"
 参考和依赖项目：
 
 - [Hermes Agent](https://github.com/NousResearch/hermes-agent)
-- [Hindsight](https://github.com/HindsightTechnologySolutions/hindsight)
-- [gbrain](https://github.com/hi-ogawa/gbrain)
+- [Hindsight](https://github.com/hindsightai/hindsight)
+- [gbrain](https://github.com/garrytan/gbrain)
 - [Knowledge-and-Memory-Management](https://github.com/mage0535/Knowledge-and-Memory-Management)
 
 感谢生产使用者、GitHub 用户、社区交流群和技术讨论中的反馈。当前版本中的安装降级、Embedding 选择、召回质量校验、多智能体隔离和告警可观测性改进，都来自持续使用过程中的问题反馈和优化建议。

@@ -10,13 +10,13 @@ Policy metadata can now enter runtime ranking through `MEMORY_POLICY_RANKING_ENA
 
 Temporal retrieval and MTM consolidation are implemented behind explicit flags. `TEMPORAL_TRUTH_ENABLED=true` enables current/historical policy lookup, and `MTM_ENABLED=true` enables the JSONL mid-term consolidation buffer.
 
-Memory Sidecar v3.5.1 is the public, agent-agnostic release of the project. It is designed to sit beside an agent, read its durable data directory, and improve recall without patching the agent itself.
+Memory Sidecar v3.5.2 is the public, agent-agnostic release of the project. It is designed to sit beside an agent, read its durable data directory, and improve recall without patching the agent itself.
 
-Release page: https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.1
+Release page: https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.2
 
 ## Architecture Goals
 
-The v3.5.1 architecture is built around four constraints:
+The v3.5.2 architecture is built around four constraints:
 
 1. Preserve original session data. The sidecar indexes and archives, but does not delete source data.
 2. Retrieve from multiple layers. Recall should blend session history, Hindsight facts, gbrain pages, and curated knowledge notes.
