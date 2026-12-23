@@ -21,6 +21,7 @@ hermes-memory-mcp = "hermes_memory.mcp_server:main"
 hermes-memory-mcp-proxy = "hermes_memory.mcp_http_proxy:serve_proxy"
 hermes-memory-sleep = "hermes_memory.sleep_consolidator:main"
 hermes-memory-bench = "hermes_memory.eval_bench:run_longmemeval_lite"
+hermes-memory-deploy = "hermes_memory.deploy:main"
 openmausbot-memory-sync = "scripts.openmausbot_memory_sync:main"
 
 [tool.setuptools.packages.find]
