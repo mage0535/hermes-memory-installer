@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -410,6 +411,7 @@ def serve_http(host: str = "127.0.0.1", port: int = 8795, token: str = "") -> in
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
+            self.send_header("MCP-Protocol-Version", "2024-11-05")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -421,7 +423,11 @@ def serve_http(host: str = "127.0.0.1", port: int = 8795, token: str = "") -> in
                 self._send(404, {"error": "not_found"})
 
         def do_POST(self) -> None:
-            if token and self.headers.get("Authorization") != f"Bearer {token}":
+            if self.path not in {"/", "/mcp"}:
+                self._send(404, {"error": "not_found"})
+                return
+            auth = self.headers.get("Authorization") or ""
+            if token and not hmac.compare_digest(auth, f"Bearer {token}"):
                 self._send(401, {"error": "unauthorized"})
                 return
             length = int(self.headers.get("Content-Length") or 0)

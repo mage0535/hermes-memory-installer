@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hermes-memory-sidecar"
-version = "4.0.0"
+version = "4.1.0"
 description = "Dual-mode (Lite zero-infra SQLite + Pro PG18/Hindsight/GBrain) agent-agnostic memory sidecar with native MCP, CJK FTS5, procedural memory, and sleep-time consolidation."
 readme = "README.md"
 license = {text = "MIT"}
@@ -12,11 +12,13 @@ requires-python = ">=3.10"
 dependencies = ["PyYAML>=6.0.2"]
 
 [project.optional-dependencies]
+vector = ["sqlite-vec>=0.1.6"]
 observability = ["langsmith>=0.1.0"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]
 hermes-memory-mcp = "hermes_memory.mcp_server:main"
+hermes-memory-mcp-proxy = "hermes_memory.mcp_http_proxy:serve_proxy"
 hermes-memory-sleep = "hermes_memory.sleep_consolidator:main"
 hermes-memory-bench = "hermes_memory.eval_bench:run_longmemeval_lite"
 openmausbot-memory-sync = "scripts.openmausbot_memory_sync:main"

@@ -1,6 +1,6 @@
 <div align="center">
 
-# Memory Sidecar v4.0.0
+# Memory Sidecar v4.1.0
 
 v4.0.0 正式推出 **双模架构（`hermes_memory/` 标准 Python 包）**：
 - **Lite 零依赖极简模式（30 秒开箱）**：单文件 SQLite + **CJK 2-gram FTS5** + **双时态知识更新（`valid_from` / `valid_to` / `superseded_by`）** + **程序性技能记忆（`memory_procedure`）** + **睡眠期离线整合（Sleep-Time Compute）** + **stdio / Streamable HTTP 双协议 MCP Server**，无需 PostgreSQL 或 Docker。
@@ -8,7 +8,7 @@ v4.0.0 正式推出 **双模架构（`hermes_memory/` 标准 Python 包）**：
 
 **面向 Hermes、OpenMausBot、OpenClaw、Claude Code、Codex、Cursor 的可发布外挂记忆体。**
 
-[![Version](https://img.shields.io/badge/version-4.0.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.0.0)
+[![Version](https://img.shields.io/badge/version-4.1.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.1.0)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -309,6 +309,12 @@ python3 "$AGENT_HOME/scripts/sidecar_acceptance_check.py"
 | P95 召回延迟（Lite SQLite） | **~1.5 ms** | 零外部网络开销 |
 
 ## 更新记录
+
+### v4.1.0 (2026-12-22)
+
+- **LLM 睡眠期夜间提炼（`--llm-extract`）**：支持调用任意 OpenAI 兼容端点，将近期多机器人日志离线提炼为双时态事实与程序性打法，全程经密钥门禁拦截。
+- **可选 `sqlite-vec` 混合向量检索**：`LiteMemoryStore` 自动探测 `sqlite-vec` 与 `MEMORY_LITE_EMBEDDING_URL`，将语义向量相似度与 CJK 2-gram FTS5 做 RRF 融合（无依赖时零报错降级）。
+- **跨机 Streamable HTTP MCP 与 stdio 桥接器**：加固 `POST /mcp` 常量时间 Bearer Token 鉴权并新增 `hermes_memory.mcp_http_proxy`，支持跨机（OLD Hermes / 本地 Claude Code / Cursor）安全直连主记忆大脑。
 
 ### v4.0.0 (2026-12-22)
 

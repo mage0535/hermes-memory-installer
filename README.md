@@ -1,6 +1,6 @@
 <div align="center">
 
-# Memory Sidecar v4.0.0
+# Memory Sidecar v4.1.0
 
 v4.0.0 introduces a **Dual-Mode Architecture** (`hermes_memory/` Python package):
 - **Lite Mode (Zero-Infra, 30-second setup):** Single-file SQLite + **CJK 2-gram FTS5** + **bi-temporal knowledge updates (`valid_from` / `valid_to` / `superseded_by`)** + **Procedural/Skill Memory (`memory_procedure`)** + **Sleep-Time Consolidation** + **stdio & Streamable HTTP MCP Server** — zero PostgreSQL or Docker required.
@@ -8,7 +8,7 @@ v4.0.0 introduces a **Dual-Mode Architecture** (`hermes_memory/` Python package)
 
 **A publishable, agent-agnostic memory sidecar for Hermes, OpenMausBot, OpenClaw, Claude Code, Codex, and Cursor.**
 
-[![Version](https://img.shields.io/badge/version-4.0.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.0.0)
+[![Version](https://img.shields.io/badge/version-4.1.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.1.0)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -368,6 +368,12 @@ Run locally anytime with `python3 -m hermes_memory.eval_bench`:
 | P95 Recall Latency (Lite SQLite) | **~1.5 ms** | Zero external network hops |
 
 ## Changelog
+
+### v4.1.0 (2026-12-22)
+
+- **LLM Sleep-Time Distillation (`--llm-extract`):** nightly consolidator distills recent workspace logs into bi-temporal facts & procedural playbooks via any OpenAI-compatible LLM endpoint with secret-guardrail filtering
+- **Optional `sqlite-vec` Hybrid Search:** `LiteMemoryStore` auto-detects `sqlite-vec` + `MEMORY_LITE_EMBEDDING_URL` to fuse vector cosine similarity with CJK 2-gram FTS5 via RRF (falls back cleanly when absent)
+- **Cross-Host Streamable HTTP MCP & Stdio Bridge:** hardened `POST /mcp` constant-time Bearer token auth + `hermes_memory.mcp_http_proxy` (`hermes-memory-mcp-proxy`) so remote agents (e.g. OLD Hermes, laptop Claude Code/Cursor) connect seamlessly over private networks
 
 ### v4.0.0 (2026-12-22)
 

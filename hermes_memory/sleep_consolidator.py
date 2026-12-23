@@ -1,10 +1,11 @@
-"""Sleep-Time Compute: offline nightly memory consolidation, dedup & decay.
+"""Sleep-Time Compute: offline nightly memory consolidation, dedup, decay & LLM distillation.
 
-Runs asynchronously during off-peak hours (e.g., systemd timer at 03:30 UTC) so
-foreground chat turns stay fast while background memory quality continuously improves:
+Runs asynchronously during off-peak hours (e.g., systemd timer at 03:30 UTC):
   1. Deduplicates exact/near-duplicate active memories in LiteMemoryStore
   2. Flags stale low-hit entries older than STALE_DAYS for review/archival
-  3. Reports consolidation metrics as machine-readable JSON
+  3. Optional LLM distillation (--llm-extract): reads recent OpenMausBot/workspace
+     chunks from sync DB, extracts structured durable facts & verified procedures via
+     an OpenAI-compatible chat endpoint, filters secrets, and stores bi-temporally.
 """
 
 from __future__ import annotations
@@ -12,13 +13,86 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
+import sqlite3
 import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
+from .connectors import contains_secret
 from .lite_store import LiteMemoryStore
+
+_JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def _call_llm_distill(
+    corpus: str,
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    timeout: int = 45,
+) -> tuple[bool, dict[str, Any] | str]:
+    url = base_url.rstrip("/")
+    if not url.endswith("/chat/completions"):
+        url = f"{url}/chat/completions" if url.endswith("/v1") else f"{url}/v1/chat/completions"
+    prompt = (
+        "You are an offline memory consolidation engine. From the recent agent logs below, extract ONLY "
+        "high-value durable facts and reusable operational procedures. Never include secrets, tokens, or "
+        "ephemeral noise. Return strict JSON with keys:\n"
+        '{"facts": [{"fact_key": "domain.topic", "content": "concise fact"}], '
+        '"procedures": [{"title": "short title", "steps": "verified steps", "outcome": "success"}]}\n\n'
+        f"Logs:\n{corpus[:16000]}"
+    )
+    payload = {
+        "model": model,
+        "temperature": 0.1,
+        "messages": [
+            {"role": "system", "content": "Output valid JSON only. No markdown commentary."},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    req = Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers=headers, method="POST")
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        content = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        m = _JSON_BLOCK_RE.search(content)
+        if not m:
+            return False, "no_json_in_llm_response"
+        parsed = json.loads(m.group(0))
+        return isinstance(parsed, dict), parsed if isinstance(parsed, dict) else "json_not_object"
+    except (URLError, OSError, json.JSONDecodeError, KeyError, IndexError) as exc:
+        return False, str(exc)
+
+
+def _load_recent_sync_corpus(sync_db: Path, since_hours: int = 24, max_chars: int = 16000) -> str:
+    if not sync_db.is_file():
+        return ""
+    cutoff = time.time() - since_hours * 3600
+    parts: list[str] = []
+    total = 0
+    with closing(sqlite3.connect(f"file:{sync_db}?mode=ro", uri=True)) as conn:
+        try:
+            rows = conn.execute(
+                "SELECT bot_name, rel_path, content FROM synced_chunks WHERE file_mtime >= ? ORDER BY file_mtime DESC LIMIT 60",
+                (cutoff,),
+            ).fetchall()
+        except sqlite3.Error:
+            return ""
+    for bot_name, rel_path, content in rows:
+        entry = f"[{bot_name} | {Path(rel_path).name}]\n{content[:800]}\n"
+        if total + len(entry) > max_chars:
+            break
+        parts.append(entry)
+        total += len(entry)
+    return "\n".join(parts)
 
 
 def run_sleep_consolidation(
@@ -26,6 +100,12 @@ def run_sleep_consolidation(
     *,
     stale_days: int = 90,
     dry_run: bool = False,
+    sync_db: Path | None = None,
+    llm_extract: bool = False,
+    llm_base_url: str = "",
+    llm_api_key: str = "",
+    llm_model: str = "",
+    since_hours: int = 24,
 ) -> dict[str, Any]:
     now_ts = time.time()
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -38,8 +118,66 @@ def run_sleep_consolidation(
         "duplicates_superseded": 0,
         "stale_candidates": 0,
         "active_procedures": 0,
+        "llm_status": "disabled",
+        "llm_facts_extracted": 0,
+        "llm_procedures_extracted": 0,
+        "llm_blocked_secret": 0,
     }
 
+    # Optional LLM nightly distillation from recent workspace logs
+    if llm_extract:
+        base_url = (llm_base_url or os.environ.get("SLEEP_LLM_BASE_URL") or os.environ.get("KMM_LLM_BASE_URL") or "").strip()
+        api_key = (llm_api_key or os.environ.get("SLEEP_LLM_API_KEY") or os.environ.get("KMM_LLM_API_KEY") or "").strip()
+        model = (llm_model or os.environ.get("SLEEP_LLM_MODEL") or os.environ.get("KMM_LLM_MODEL") or "deepseek-chat").strip()
+        corpus = _load_recent_sync_corpus(sync_db, since_hours=since_hours) if sync_db else ""
+        if not base_url or not api_key:
+            report["llm_status"] = "skipped_unconfigured"
+        elif not corpus:
+            report["llm_status"] = "skipped_no_recent_logs"
+        else:
+            ok, parsed = _call_llm_distill(corpus, base_url=base_url, api_key=api_key, model=model)
+            if not ok or not isinstance(parsed, dict):
+                report["llm_status"] = f"error:{parsed}"
+            else:
+                report["llm_status"] = "ok"
+                for item in (parsed.get("facts") or [])[:25]:
+                    if not isinstance(item, dict):
+                        continue
+                    content = str(item.get("content") or "").strip()
+                    fkey = str(item.get("fact_key") or "").strip()
+                    if not content:
+                        continue
+                    if contains_secret(content):
+                        report["llm_blocked_secret"] += 1
+                        continue
+                    if not dry_run:
+                        store.remember(content, kind="fact", source="sleep_consolidator", fact_key=fkey, tags=["sleep:distilled"])
+                    report["llm_facts_extracted"] += 1
+                for proc in (parsed.get("procedures") or [])[:15]:
+                    if not isinstance(proc, dict):
+                        continue
+                    title = str(proc.get("title") or "").strip()
+                    steps = str(proc.get("steps") or "").strip()
+                    if not title or not steps:
+                        continue
+                    if contains_secret(steps):
+                        report["llm_blocked_secret"] += 1
+                        continue
+                    outcome = str(proc.get("outcome") or "success").strip().lower()
+                    if not dry_run:
+                        store.remember(
+                            steps,
+                            kind="procedure",
+                            source="sleep_consolidator",
+                            fact_key=f"proc:{title.lower()}",
+                            title=title,
+                            tags=["sleep:procedure"],
+                            success_delta=1 if outcome == "success" else 0,
+                            failure_delta=1 if outcome == "failure" else 0,
+                        )
+                    report["llm_procedures_extracted"] += 1
+
+    # Deterministic dedup & staleness sweep
     with closing(store._connect()) as conn:
         rows = conn.execute(
             """
@@ -79,10 +217,21 @@ def run_sleep_consolidation(
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Run offline Sleep-Time memory consolidation")
     p.add_argument("--db", type=Path, required=True)
+    p.add_argument("--sync-db", type=Path, default=None)
     p.add_argument("--stale-days", type=int, default=90)
+    p.add_argument("--since-hours", type=int, default=24)
+    p.add_argument("--llm-extract", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
-    print(json.dumps(run_sleep_consolidation(a.db, stale_days=a.stale_days, dry_run=a.dry_run), ensure_ascii=False, indent=2))
+    res = run_sleep_consolidation(
+        a.db,
+        stale_days=a.stale_days,
+        dry_run=a.dry_run,
+        sync_db=a.sync_db,
+        llm_extract=a.llm_extract,
+        since_hours=a.since_hours,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -12,27 +12,74 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import sqlite3
+import struct
 import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 from .cjk import FTS_TOKENIZER_VERSION, build_cjk_fts_match, expand_cjk_bigrams
 
+try:
+    import sqlite_vec as _sqlite_vec  # type: ignore[import-not-found]
+except ImportError:
+    _sqlite_vec = None
+
+
+def _pack_f32(vec: list[float]) -> bytes:
+    return struct.pack(f"<{len(vec)}f", *vec)
+
+
+def _fetch_embedding(text: str, endpoint: str, model: str = "", timeout: int = 6) -> list[float] | None:
+    if not endpoint or not text.strip():
+        return None
+    url = endpoint.rstrip("/")
+    if url.endswith("/health"):
+        url = url[:-7] + "/v1/embeddings"
+    elif not url.endswith("/embeddings"):
+        url = f"{url}/v1/embeddings"
+    payload: dict[str, Any] = {"input": text[:2000]}
+    if model:
+        payload["model"] = model
+    req = Request(url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        items = data.get("data") or []
+        if items and isinstance(items[0].get("embedding"), list):
+            return [float(x) for x in items[0]["embedding"]]
+    except (URLError, OSError, json.JSONDecodeError, ValueError, TypeError):
+        return None
+    return None
+
 
 class LiteMemoryStore:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, embedding_url: str | None = None, embedding_dim: int = 384) -> None:
         self.db_path = Path(db_path).expanduser()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.embedding_url = (embedding_url if embedding_url is not None else os.environ.get("MEMORY_LITE_EMBEDDING_URL", "")).strip()
+        self.embedding_dim = embedding_dim
+        self.vector_enabled = False
         self._init_schema()
 
     def _connect(self, readonly: bool = False) -> sqlite3.Connection:
         if readonly and self.db_path.is_file():
-            return sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
-        conn = sqlite3.connect(str(self.db_path))
-        conn.execute("PRAGMA journal_mode=DELETE")
+            conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
+        else:
+            conn = sqlite3.connect(str(self.db_path))
+            conn.execute("PRAGMA journal_mode=DELETE")
+        if _sqlite_vec is not None:
+            try:
+                conn.enable_load_extension(True)
+                _sqlite_vec.load(conn)
+                conn.enable_load_extension(False)
+            except (sqlite3.Error, AttributeError):
+                pass
         return conn
 
     def _init_schema(self) -> None:
@@ -77,6 +124,14 @@ class LiteMemoryStore:
                 """
             )
             conn.execute("INSERT OR REPLACE INTO store_meta VALUES ('fts_tokenizer_version', ?)", (FTS_TOKENIZER_VERSION,))
+            if _sqlite_vec is not None:
+                try:
+                    conn.execute(
+                        f"CREATE VIRTUAL TABLE IF NOT EXISTS memories_vec USING vec0(memory_id TEXT PRIMARY KEY, embedding float[{self.embedding_dim}])"
+                    )
+                    self.vector_enabled = True
+                except sqlite3.Error:
+                    self.vector_enabled = False
             conn.commit()
 
     def remember(
@@ -138,6 +193,14 @@ class LiteMemoryStore:
                 "INSERT INTO memories_fts VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (mid, kind, source, scope, title or norm_key, content.strip(), expand_cjk_bigrams(f"{title} {norm_key} {' '.join(tags or [])} {content}")),
             )
+            if self.vector_enabled and self.embedding_url:
+                vec = _fetch_embedding(f"{title} {content}", self.embedding_url)
+                if vec and len(vec) == self.embedding_dim:
+                    try:
+                        conn.execute("DELETE FROM memories_vec WHERE memory_id = ?", (mid,))
+                        conn.execute("INSERT INTO memories_vec (memory_id, embedding) VALUES (?, ?)", (mid, _pack_f32(vec)))
+                    except sqlite3.Error:
+                        pass
             conn.commit()
         return {"ok": True, "memory_id": mid, "superseded": superseded, "valid_from": now_iso}
 
@@ -206,6 +269,36 @@ class LiteMemoryStore:
                     "failure_count": fail,
                 }
             )
+        # Optional sqlite-vec semantic boost (fused via RRF when available)
+        if self.vector_enabled and self.embedding_url:
+            q_vec = _fetch_embedding(query, self.embedding_url)
+            if q_vec and len(q_vec) == self.embedding_dim:
+                with closing(self._connect(readonly=True)) as conn:
+                    try:
+                        vec_rows = conn.execute(
+                            "SELECT memory_id, distance FROM memories_vec WHERE embedding MATCH ? ORDER BY distance LIMIT ?",
+                            (_pack_f32(q_vec), max(limit * 2, 10)),
+                        ).fetchall()
+                    except sqlite3.Error:
+                        vec_rows = []
+                    by_id = {r["id"]: r for r in results}
+                    for v_idx, (vmid, _dist) in enumerate(vec_rows):
+                        v_rrf = round(1.0 / (60.0 + v_idx + 1), 6)
+                        if vmid in by_id:
+                            by_id[vmid]["score"] = round(float(by_id[vmid]["score"]) + v_rrf, 6)
+                        else:
+                            mrow = conn.execute(
+                                "SELECT memory_id, kind, source, scope, fact_key, title, content, valid_from, valid_to, superseded_by, success_count, failure_count "
+                                "FROM memories WHERE memory_id = ? AND memory_id NOT IN (SELECT memory_id FROM memory_tombstones)",
+                                (vmid,),
+                            ).fetchone()
+                            if mrow and (include_historical or mrow[8] is None) and (not kind or mrow[1] == kind):
+                                results.append({
+                                    "id": mrow[0], "layer": f"lite_vec:{mrow[1]}", "kind": mrow[1], "source": mrow[2],
+                                    "scope": mrow[3], "fact_key": mrow[4], "title": mrow[5], "text": mrow[6][:600],
+                                    "score": v_rrf, "valid_from": mrow[7][:10], "valid_to": (mrow[8] or "")[:10],
+                                    "superseded_by": mrow[9] or "", "success_count": mrow[10], "failure_count": mrow[11],
+                                })
         results.sort(key=lambda x: float(x["score"]), reverse=True)
         return results[:limit]
 
@@ -227,4 +320,4 @@ class LiteMemoryStore:
             hist = conn.execute("SELECT count(*) FROM memories WHERE valid_to IS NOT NULL").fetchone()[0]
             procs = conn.execute("SELECT count(*) FROM memories WHERE kind = 'procedure' AND valid_to IS NULL").fetchone()[0]
             tombs = conn.execute("SELECT count(*) FROM memory_tombstones").fetchone()[0]
-        return {"active": active, "historical": hist, "procedures": procs, "tombstones": tombs}
+        return {"active": active, "historical": hist, "procedures": procs, "tombstones": tombs, "vector_enabled": self.vector_enabled}
