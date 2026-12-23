@@ -1,5 +1,5 @@
 """
-Memory Sidecar Installer v3.5.2 - agent-agnostic, environment-aware.
+Memory Sidecar Installer - environment-aware installer driven by AGENT_HOME.
 
 Installs the production memory sidecar next to any AI agent (Hermes, Claude Code,
 Cursor, Codex, etc.) without modifying the agent core.

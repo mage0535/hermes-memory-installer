@@ -95,6 +95,34 @@ def _load_recent_sync_corpus(sync_db: Path, since_hours: int = 24, max_chars: in
     return "\n".join(parts)
 
 
+def migrate_legacy_sleep_rows(store: LiteMemoryStore, *, dry_run: bool = False) -> int:
+    """Bring rows distilled before the namespace fix (v4.0 takeover audit) under the same rules.
+
+    Older consolidator runs wrote LLM facts with bare fact_keys (so they could supersede a
+    human fact with the same key), without the ``unverified`` tag, and gave procedures a
+    self-awarded success. Idempotent: only rows whose fact_key lacks the ``sleep:`` prefix move.
+    """
+    with store._connect() as conn:
+        rows = conn.execute(
+            "SELECT memory_id, kind, fact_key, tags_json FROM memories "
+            "WHERE source = 'sleep_consolidator' AND fact_key != '' AND fact_key NOT LIKE 'sleep:%'"
+        ).fetchall()
+        if dry_run or not rows:
+            return len(rows)
+        for mid, kind, fkey, tags_json in rows:
+            try:
+                tags = list(json.loads(tags_json or "[]"))
+            except (ValueError, TypeError):
+                tags = []
+            if "unverified" not in tags:
+                tags.append("unverified")
+            params = [f"sleep:{fkey}", json.dumps(tags, ensure_ascii=False), time.time(), mid]
+            extra = ", success_count = 0, failure_count = 0" if kind == "procedure" else ""
+            conn.execute(f"UPDATE memories SET fact_key = ?, tags_json = ?, updated_ts = ?{extra} WHERE memory_id = ?", params)
+        conn.commit()
+    return len(rows)
+
+
 def run_sleep_consolidation(
     db_path: Path,
     *,
@@ -123,6 +151,7 @@ def run_sleep_consolidation(
         "llm_procedures_extracted": 0,
         "llm_blocked_secret": 0,
     }
+    report["legacy_sleep_rows_migrated"] = migrate_legacy_sleep_rows(store, dry_run=dry_run)
 
     # Optional LLM nightly distillation from recent workspace logs
     if llm_extract:

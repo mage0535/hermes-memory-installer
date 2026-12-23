@@ -151,3 +151,36 @@ def test_same_chunk_from_two_layers_is_fused():
     b = {"id": "h1", "layer": "warm:hindsight", "text": "[Magic / a.md]\nshared fact body", "score": 0.02}
     fused = mcp_server._fuse_candidates([a, b], set(), 5)
     assert len(fused) == 1 and fused[0]["also_in"]
+
+
+def test_legacy_sleep_rows_are_migrated_once(tmp_path):
+    import json as _json
+    from hermes_memory.lite_store import LiteMemoryStore
+    from hermes_memory.sleep_consolidator import migrate_legacy_sleep_rows, run_sleep_consolidation
+
+    db = tmp_path / "m.db"
+    store = LiteMemoryStore(db)
+    store.remember("Old distilled fact", kind="fact", source="sleep_consolidator", fact_key="mail.accounts", tags=["sleep:distilled"])
+    store.remember("1. step", kind="procedure", source="sleep_consolidator", fact_key="proc:check", tags=["sleep:procedure"])
+    store.remember("Human fact", kind="fact", source="agent", fact_key="mail.accounts.human")
+    with store._connect() as c:
+        c.execute("UPDATE memories SET success_count = 1 WHERE kind = 'procedure'")
+        c.commit()
+    report = run_sleep_consolidation(db)
+    assert report["legacy_sleep_rows_migrated"] == 2
+    with store._connect() as c:
+        rows = {r[0]: r[1:] for r in c.execute("SELECT fact_key, tags_json, success_count, source FROM memories")}
+    assert "sleep:mail.accounts" in rows and "unverified" in _json.loads(rows["sleep:mail.accounts"][0])
+    assert rows["sleep:proc:check"][1] == 0
+    assert rows["mail.accounts.human"][2] == "agent"  # human rows untouched
+    assert migrate_legacy_sleep_rows(store) == 0  # idempotent
+
+
+def test_http_origin_check_blocks_dns_rebinding(monkeypatch):
+    from hermes_memory.mcp_server import origin_allowed
+    assert origin_allowed(None) and origin_allowed("")              # CLI / proxy clients
+    assert origin_allowed("http://localhost:3000") and origin_allowed("http://127.0.0.1")
+    assert not origin_allowed("http://evil.example")
+    assert not origin_allowed("http://127.0.0.1.evil.example")
+    monkeypatch.setenv("MEMORY_MCP_ALLOWED_ORIGINS", "https://ops.example")
+    assert origin_allowed("https://ops.example") and not origin_allowed("https://ops.example.evil")

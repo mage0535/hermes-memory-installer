@@ -440,6 +440,28 @@ def serve_stdio() -> int:
     return 0
 
 
+_LOCAL_ORIGIN_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def origin_allowed(origin: str | None) -> bool:
+    """MCP Streamable HTTP: reject browser requests from foreign origins (DNS rebinding).
+
+    Non-browser clients send no Origin header and are allowed. Extra origins can be
+    listed in MEMORY_MCP_ALLOWED_ORIGINS (comma separated, exact scheme://host[:port]).
+    """
+    if not origin:
+        return True
+    extra = {o.strip().rstrip("/") for o in os.environ.get("MEMORY_MCP_ALLOWED_ORIGINS", "").split(",") if o.strip()}
+    if origin.rstrip("/") in extra:
+        return True
+    from urllib.parse import urlsplit
+
+    try:
+        return (urlsplit(origin).hostname or "") in _LOCAL_ORIGIN_HOSTS
+    except ValueError:
+        return False
+
+
 def serve_http(host: str = "127.0.0.1", port: int = 8795, token: str = "") -> int:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -455,6 +477,9 @@ def serve_http(host: str = "127.0.0.1", port: int = 8795, token: str = "") -> in
             self.wfile.write(raw)
 
         def do_GET(self) -> None:
+            if not origin_allowed(self.headers.get("Origin")):
+                self._send(403, {"error": "origin_not_allowed"})
+                return
             if self.path == "/health":
                 self._send(200, tool_memory_health({}))
             else:
@@ -463,6 +488,9 @@ def serve_http(host: str = "127.0.0.1", port: int = 8795, token: str = "") -> in
         def do_POST(self) -> None:
             if self.path not in {"/", "/mcp"}:
                 self._send(404, {"error": "not_found"})
+                return
+            if not origin_allowed(self.headers.get("Origin")):
+                self._send(403, {"error": "origin_not_allowed"})
                 return
             auth = self.headers.get("Authorization") or ""
             if token and not hmac.compare_digest(auth, f"Bearer {token}"):

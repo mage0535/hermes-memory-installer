@@ -6,7 +6,7 @@ v4.0.0 introduces a **Dual-Mode Architecture** (`hermes_memory/` Python package)
 - **Lite Mode (Zero-Infra, 30-second setup):** Single-file SQLite + **CJK 2-gram FTS5** + **bi-temporal knowledge updates (`valid_from` / `valid_to` / `superseded_by`)** + **Procedural/Skill Memory (`memory_procedure`)** + **Sleep-Time Consolidation** + **stdio & Streamable HTTP MCP Server** — zero PostgreSQL or Docker required.
 - **Pro Mode (Production Cluster):** Seamless scale-out to **PostgreSQL 16–18 + Hindsight 1.4+ + GBrain 0.60+ + KMM**, powering multi-agent **Hermes + OpenMausBot + OpenClaw + Claude Code + Cursor** deployments.
 
-**A publishable, agent-agnostic memory sidecar for Hermes, OpenMausBot, OpenClaw, Claude Code, Codex, and Cursor.**
+**A publishable memory sidecar for Hermes and OpenMausBot (one-command shared deployment), exposed as a standard MCP server that other MCP clients such as Claude Code, Codex and Cursor can register manually.**
 
 [![Version](https://img.shields.io/badge/version-4.0.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.0.0)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)

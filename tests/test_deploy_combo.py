@@ -148,3 +148,31 @@ def test_existing_unmanaged_entry_blocks_apply(env, monkeypatch, capsys):
     assert deploy.main(env["base"] + ["--yes"]) == 3
     assert "CONFLICT" in capsys.readouterr().out
     assert (env["data"] / "config.json").read_text() == before and not env["prefix"].exists()
+
+
+def test_healthcheck_reports_sync_failures_and_pin_drift(tmp_path, monkeypatch):
+    import sqlite3, importlib.util
+    spec = importlib.util.spec_from_file_location("hc", REPO / "scripts" / "memory_healthcheck.py")
+    hc = importlib.util.module_from_spec(spec); spec.loader.exec_module(hc)
+    db = tmp_path / "s.db"
+    c = sqlite3.connect(db); c.execute("CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT)")
+    import datetime as dt
+    now = dt.datetime.now(dt.timezone.utc)
+    c.execute("INSERT INTO sync_meta VALUES ('last_sync_at', ?)", (now.isoformat(),))
+    c.execute("INSERT INTO sync_meta VALUES ('last_sync_stats', ?)", (json.dumps({"hindsight_failed": 2, "hindsight_delete_failed": 0}),))
+    c.commit(); c.close()
+    probs, _ = hc.check_sync(db, now)
+    assert probs == ["sync_hindsight_failed:2"]
+    monkeypatch.setattr(hc.shutil, "which", lambda n: None)
+    assert hc.check_pins("519/2/0")[0] == [] and hc.check_units(set())[0] == []
+
+
+def test_healthcheck_against_real_launcher(env, monkeypatch):
+    monkeypatch.setattr(deploy.shutil, "which", lambda name: "/bin/" + name)
+    assert deploy.main(env["base"] + ["--yes"]) == 0
+    assert (env["units"] / "hermes-memory-health.timer").is_file()
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hc2", env["prefix"] / "scripts" / "memory_healthcheck.py")
+    hc = importlib.util.module_from_spec(spec); spec.loader.exec_module(hc)
+    probs, info = hc.probe_sidecar(str(env["prefix"] / "bin" / "hermes-memory-mcp"))
+    assert probs == [] and info["ok"] is True

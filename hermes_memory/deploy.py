@@ -244,6 +244,25 @@ Persistent=true
 WantedBy=timers.target
 """,
     }
+    units[f"{UNIT_PREFIX}-health.service"] = f"""[Unit]
+Description=Hermes memory sidecar: read-only hourly health check
+
+[Service]
+Type=oneshot
+{env_lines}
+ExecStart={python} {prefix}/scripts/memory_healthcheck.py --launcher {prefix}/bin/hermes-memory-mcp{' --sync-db ' + plan_env['OPENMAUSBOT_SYNC_STATE_DB'] if 'OPENMAUSBOT_DATA_DIR' in plan_env else ''} --report {prefix}/data/health-latest.json
+"""
+    units[f"{UNIT_PREFIX}-health.timer"] = """[Unit]
+Description=Run the memory sidecar health check hourly
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
     if "OPENMAUSBOT_DATA_DIR" not in plan_env:  # no OpenMausBot -> no sync units
         units = {k: v for k, v in units.items() if "omb-sync" not in k}
     return units
@@ -387,7 +406,7 @@ def apply(plan: Plan, args: argparse.Namespace) -> dict[str, Any]:
                                 "backups": {}, "created": [], "units": []}
 
     # 1. package + sync script
-    for rel in ("hermes_memory", "scripts/openmausbot_memory_sync.py", "scripts/cjk_fts.py"):
+    for rel in ("hermes_memory", "scripts/openmausbot_memory_sync.py", "scripts/cjk_fts.py", "scripts/memory_healthcheck.py"):
         src, dst, saved = REPO_ROOT / rel, plan.prefix / rel, backup / "prefix" / rel
         if dst.is_dir():
             shutil.copytree(dst, saved, ignore=shutil.ignore_patterns("__pycache__"))
