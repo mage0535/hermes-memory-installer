@@ -1,3 +1,236 @@
+# 连续开发文档 / Development Continuation Document (`v4.0.0` — 2026-12-23)
+
+> **文档说明 / Document Scope:** 本节为 **2026-12-23 最新权威基线（中英双语）**，面向接手或协作的同事，完整记录 `hermes-memory-installer` 项目的初始目标、架构规划、已实施成果、本轮具体改动、未来演进建议及运维注意事项。下方保留 `2026-06-26 ~ 2026-08-10` 的历史连续开发记录作为归档参考。  
+> This section is the **current bilingual (Chinese + English) source of truth as of 2026-12-23** for teammates onboarding or continuing work on `hermes-memory-installer`. Historical notes from `2026-06-26` to `2026-08-10` are preserved below for archive traceability.
+
+---
+
+## 1. 初始开发目标 / Initial Development Goals
+
+### 中文
+1. **解决长周期失忆与多 Agent 记忆孤岛**：为 **Hermes Agent**（OLD/NEW 双机）与 **OpenMausBot**（`magic-office`，33 个业务机器人）构建统一、持久化、可检索、可治理的外挂记忆体（Memory Sidecar）。
+2. **冷温热三级分层存储与有效召回**：打通 **热层（Hot：SQLite / Markdown 工作区）→ 温层（Warm：Hindsight 语义/向量/时序记忆）→ 冷层（Cold：GBrain 知识图谱 + KMM Obsidian 笔记库）**，确保中英文混合（CJK + ASCII）场景下精准、低延迟召回。
+3. **开源可移植与生产级治理兼顾**：既支持个人开发者零外部依赖一键启动（Lite 模式），也能无缝支撑企业双服务器高可靠生产环境（Pro 模式），并具备隐私防泄漏、安全拦截、防回声循环与可观测性治理能力。
+
+### English
+1. **Solve Long-Horizon Forgetting & Multi-Agent Silos:** Build a unified, persistent, searchable, and governable external Memory Sidecar serving both **Hermes Agent** (dual-server OLD & NEW) and **OpenMausBot** (`magic-office`, 33 operational bots).
+2. **Hot / Warm / Cold Tiered Storage & High-Recall Retrieval:** Unify **Hot (SQLite / workspace Markdown) → Warm (Hindsight semantic/temporal memory) → Cold (GBrain knowledge graph + KMM Obsidian vault)** with high-precision, low-latency retrieval for bilingual Chinese/English (CJK + ASCII) workloads.
+3. **Dual Portability & Production Governance:** Support both zero-dependency local setup (**Lite Mode**) and enterprise dual-server production (**Pro Mode**), with secret blocking, sensitive-file denylists, echo-loop deduplication, and full observability.
+
+---
+
+## 2. 设计规划方案 / Architecture & Design Plan
+
+### 2.1 双模式架构 / Dual-Mode Architecture (`hermes_memory/` Package)
+- **Lite 模式（零依赖开箱即用 / Zero-Dependency Local Mode）**：
+  - 单文件 SQLite（`LiteMemoryStore`）+ 自研 **CJK 2-gram + 中英分词边界切分 FTS5**（`hermes_memory/cjk.py`）。
+  - 支持 **双时态事实覆写（Bi-Temporal `fact_key` Supersession）**：相同 `fact_key` 新事实自动取代旧事实并保留历史审计链。
+  - 支持 **程序性记忆（Procedural Memory，`memory_procedure`）**：沉淀可复用的工作流、经验与操作规范。
+  - 预留可选 `sqlite-vec` 混合向量检索接口（无依赖时自动优雅降级为 CJK FTS5）。
+- **Pro 模式（企业级冷温热统一栈 / Enterprise Hot-Warm-Cold Unified Stack）**：
+  - **共享温层（Shared Warm Layer）**：单一 Hindsight `1.4.1` `hermes` 记忆库，通过 `source` / `bot` 标签区分来源，实现 Hermes 与 33 个 OpenMausBot 机器人跨端共享记忆与并行 RRF 融合召回。
+  - **冷层图谱与笔记（Cold Layer）**：GBrain `0.60.879.0`（PostgreSQL 18 schema `v358`）+ KMM 本地内存化 CJK 索引（`/srv/knowledge/notes`）。
+  - **统一 MCP 接入层（Unified MCP Layer）**：提供原生 stdio MCP（`hermes_memory.mcp_server`）与带常时间 Bearer 鉴权的 Streamable HTTP MCP（`/mcp` + `mcp_http_proxy.py`）。
+  - **夜间睡眠整理（Sleep-Time Consolidation）**：每日定时去重、过期候选标记，并支持 DeepSeek LLM 夜间蒸馏（`--llm-extract`）自动提炼结构化事实与程序性记忆。
+  - **评测体系（Evaluation）**：内置 `LongMemEval-Lite-Bilingual-v4.0` 评测基准（涵盖跨会话事实更新、CJK 检索、程序性记忆与延迟 P95）。
+
+### 2.2 安全与边界设计 / Security & Isolation Design
+- **敏感文件硬拦截**：OpenMausBot 同步器默认跳过 `账号安全.md`、`机器人权限.md` 等敏感文件，并对所有分片执行密钥/Token 正则阻断。
+- **防回声循环（Echo-Loop Dedup）**：基于内容哈希 + O(1) `stat` 快速跳过，避免重复写入 Hindsight 造成记忆污染与算力浪费。
+- **跨用户 SQLite 权限隔离**：`openmausbot_sync_state.db` 采用 `PRAGMA journal_mode=DELETE`（`0644`），`memory_lite.db` 置于 `0775 root:omb-office` 目录（文件 `0664`），确保 `root`（Hermes/systemd）与 `omb-office`（OpenMausBot）无 WAL `-shm` 权限冲突。
+- **最小暴露面网络拓扑**：NEW HTTP MCP 仅绑定 `127.0.0.1:8795`（零外部端口暴露）；OLD Hermes 直接在本地运行 Pro 模式 `memory-sidecar` MCP，复用既有隧道 `127.0.0.1:8890`（映射至 NEW Hindsight `1.4.1`）与 `/root/knowledge/notes`，零新增防火墙规则。
+
+---
+
+## 3. 已经实施部分 / Implemented & Verified Scope
+
+| 模块 / Module | 当前状态 / Status | 实测验证结果 / Verified Evidence |
+| --- | --- | --- |
+| **代码架构演进 (`v3.5.2 -> v4.0.0`)** | ✅ 已完成 / Done | 模块化 `hermes_memory/` 包上线；KMM CJK 内存索引提速 **28.5x**（`1.54ms -> 0.054ms`）；移除 2 个死脚本（净减 `456` LOC）；`LongMemEval-Lite-Bilingual-v4.0` 四维指标 **`1.000`**，`P95 = 1.514ms`。 |
+| **48h 观察增强版 (`local/soak-48h` @ `8205b1f`)** | ✅ 已部署线上观察 / Live Soak | 补齐 LLM 夜间蒸馏（`--llm-extract`）、可选 `sqlite-vec` 混合检索、Streamable HTTP MCP；`34/34` 测试通过 + OCR `7/7` 通过。（GitHub 暂冻结在 `v4.0.0`，48h 后按规范统一合并） |
+| **OLD 服务器 P0 修复 (`C202604282032248`)** | ✅ 已完成 / Done | 修复 `/usr/bin/flock` SHA-256 pin 漂移（`util-linux` 升级导致）；移除已迁移的 `gbrain_stale_refresh` 使 `cron_freshness.py` 恢复 `healthy`（`16/16`）；`hermes-pin-drift` 保持 `312/2/0`。 |
+| **NEW 底层引擎升级 (`heros`)** | ✅ 已完成 / Done | 全量 `pg_dump -Fc` 冷备（`1.43 GB`）后升级 **`gbrain 0.47.5.0 -> 0.60.879.0`**（schema `v358`）与 **`Hindsight 0.9.2 -> 1.4.1`**（原子 venv 切换，保留 `.venv-0.9.2-backup` 作 48h 回滚）；`hermes-pin-drift` 保持 `519/2/0`。 |
+| **OpenMausBot 33 机器人全量增量同步** | ✅ 已上线 / Live | `openmausbot-memory-sync.{timer,path}` 运行中：扫描 `33` 个机器人、`182` 个分片入库共享 Hindsight `hermes` 库；`66/68` 文件 O(1) stat 跳过，`2` 个敏感文件拦截，`0` 密钥泄露。 |
+| **夜间 LLM 蒸馏 (`memory-sleep-consolidate`)** | ✅ 已实跑验证 / Verified | 修复 `service.env` 覆盖 `PYTHONPATH` 后实跑 DeepSeek 蒸馏：`llm_status: "ok"`，提炼 **`10` 条事实 + `4` 条程序性记忆**写入 `memory_lite.db`，`0` 密钥拦截。 |
+| **三端统一 MCP 接入（OpenMausBot + NEW/OLD Hermes）** | ✅ 全链路验证 / E2E Verified | OpenMausBot `mcp-health.json`：`kmm` & `memory-sidecar` 均 `"ok": true`；NEW `127.0.0.1:8795/health` `ok: true`（Hindsight `0.6ms`）；OLD 本地 Pro 模式 MCP 经 `127.0.0.1:8890` 实测 `1.7ms`，`memory_recall("社媒运营")` 召回 **`8` 条**跨端共享记忆。 |
+| **OneDrive 双目录源码同步与清理** | ✅ 已完成 / Done | `OneDrive/test/projects/hermes-memory-installer` 与 `OneDrive/CodeX/projects/hermes-memory-installer` 均同步至 `v4.0.0`（`41914d9`）并清除旧分支、缓存与无效历史文件，`diff -rq` 确认 `0 diff`。 |
+
+---
+
+## 4. 本轮具体完成了什么 / Concrete Work Completed in This Cycle
+
+### 中文清单
+1. **全面审计与修复**：完成旧版插件/数据库/脚本审计，修复 GitHub 上失效的 Hindsight/GBrain 下载链接，关闭历史测试 Issue `#5`，清理 2 个冗余旧脚本并引入 `pyproject.toml`。
+2. **核心引擎重构与性能优化**：
+   - 新增 `hermes_memory/` 核心包：`cjk.py`（CJK 2-gram + 中英边界切分）、`lite_store.py`（SQLite 双时态 + 程序性记忆 + 可选 `sqlite-vec`）、`connectors.py`（OpenMausBot 增量同步 + 孤儿分片 GC）、`sleep_consolidator.py`（规则去重 + DeepSeek LLM 蒸馏）、`mcp_server.py`（并行 RRF 召回 + stdio/HTTP MCP）、`eval_bench.py`（双语评测套件）。
+   - 优化 KMM 检索路径，实现 28.5 倍延迟下降与 O(1) `stat` 文件跳过。
+3. **双机无停机生产升级（NEW + OLD）**：
+   - OLD：修复 `flock` pin 基线、恢复 cron 健康检查、部署 `/opt/hermes-memory-sidecar/` 并接入 `~/.hermes/config.yaml`。
+   - NEW：冷备 PG18 后升级 `gbrain 0.60.879.0` 与 `Hindsight 1.4.1`；部署 `/srv/hermes-memory-sidecar/` 与 4 个 systemd 单元（`openmausbot-memory-sync.{timer,path}`、`memory-sleep-consolidate.timer`、`memory-sidecar-mcp-http.service`）；重启并验证 `magic-office.service` 与 NEW Hermes。
+4. **版本治理与交接沉淀**：
+   - 依指令撤回提前发出的 `v4.1.0` GitHub Release/tag，保持 GitHub 冻结于 `v4.0.0`（`41914d9`），48 小时观察版代码安全保留在本地分支 `local/soak-48h`（`8205b1f`）。
+   - 同步清理 OneDrive 两个项目镜像目录，并更新跨机交接文档 `ACTIVE_HANDOFF.md` 与本连续开发文档。
+
+### English Summary of Concrete Changes
+1. **Audit & Repo Hygiene:** Fixed broken upstream URLs, closed stale issue `#5`, removed 2 dead scripts (`-456` net LOC), and added `pyproject.toml`.
+2. **Core Architecture & Performance:** Built modular `hermes_memory/` (`cjk.py`, `lite_store.py`, `connectors.py`, `sleep_consolidator.py`, `mcp_server.py`, `eval_bench.py`), achieved **28.5x** faster KMM CJK search (`0.054ms`), O(1) stat fast-path, orphan chunk GC, parallel RRF MCP recall, bi-temporal supersession, procedural memory, and DeepSeek nightly distillation.
+3. **Dual-Server Production Rollout (NEW & OLD):** Fixed OLD `flock` pin drift & `cron_freshness`; upgraded NEW `gbrain` (`0.60.879.0`) & `Hindsight` (`1.4.1`) with `1.43 GB` cold backups; deployed systemd timers/paths/services; wired OpenMausBot (`33` bots), NEW Hermes, and OLD Hermes (over existing `127.0.0.1:8890` tunnel, zero new firewall ports).
+4. **Release Control & Mirror Sync:** Withdrew premature `v4.1.0` from GitHub so public repo stays cleanly on `v4.0.0` (`41914d9`) during the 48h soak (soak commit `8205b1f` preserved locally on `local/soak-48h`); synced and pruned both OneDrive project mirrors to `0 diff`.
+
+---
+
+## 5. 未来方向构思与建议 / Future Roadmap & Engineering Recommendations
+
+### 短期（48 小时观察期满后，2026-12-24 19:40 PST 后） / Short-Term (Post-48h Soak)
+1. **GitHub 最终收口（保持 `4.0.0`）**：修复 `.github/workflows/release-check.yml` 失败项，经负责人确认后将 `local/soak-48h` 的稳定增强项合入并保持 `v4.0.0` 版本号发布绿灯 CI。
+2. **磁盘空间回收**：确认 48 小时零故障后，删除 NEW 回滚备份 `/srv/hindsight/.venv-0.9.2-backup`（释放 `6.7 GB`），并冷备后清理 4 个旧版 PG18 数据库（释放约 `3.06 GB`）。
+
+### 中期（1–4 周） / Mid-Term (1–4 Weeks)
+1. **OLD 端共享程序性记忆（Procedural Memory Sync）**：目前 OLD 已共享温层 Hindsight 与冷层 GBrain/KMM，但 NEW 夜间蒸馏出的 `memory_lite.db` 程序性记忆尚未同步到 OLD；建议通过只读同步或复用 `gbrain_stdio_proxy` 风格的安全通道将蒸馏后的 `procedures` 定时同步至 OLD `/opt/hermes-memory-sidecar/data/`。
+2. **Lite 模式原生向量增强**：在 Lite 发行包中提供 `pip install .[vec]` 可选安装组（集成 `sqlite-vec` + 轻量本地嵌入模型），使无 Docker/PG 的个人用户也能获得混合语义召回。
+3. **可观测性指标接入 Prometheus / Grafana**：为 `memory-sidecar-mcp` 增加 OpenMetrics 指标（召回 P95 延迟、RRF 各后端命中率、夜间蒸馏条数与去重率、敏感拦截计数），接入现有监控面板。
+
+### 长期（1–3 个月） / Long-Term (1–3 Months)
+1. **自适应遗忘与冲突消解（Confidence Decay & Contradiction Resolution）**：参考 LangMem / Zep / Mem0 机制，在夜间蒸馏阶段引入置信度衰减与跨来源事实冲突裁决（如 Hermes 指令优先于旧机器人日志）。
+2. **多租户/分组权限隔离（Bank & Scope RBAC）**：当业务机器人进一步扩展时，按业务线划分可读/可写 Scope，避免跨部门敏感业务上下文串扰。
+3. **CI 自动化回归评测门禁**：将 `LongMemEval-Lite-Bilingual` 接入 GitHub Actions，每次 PR 自动拦截召回率或 P95 延迟回退。
+
+---
+
+## 6. 其他重要事项与运维须知 / Other Critical Notes & Operational Guardrails
+
+1. **48 小时观察期（2026-12-22 19:40 PST ～ 2026-12-24 19:40 PST / 北京时间 12-23 11:40 ～ 12-25 11:40）**：
+   - 观察期内**严禁**提前删除 `/srv/hindsight/.venv-0.9.2-backup` 或 4 个旧版 PG18 数据库。
+   - 每日抽检：`openmausbot-memory-sync`、`memory-sleep-consolidate`、`memory-sidecar-mcp-http`、`magic-office`（`mcp-health.json`）、`hindsight`、`gbrain` 及双机 `hermes-pin-drift`。
+2. **Pin 基线红线（Rule L1）**：
+   - **OLD 基线**：`{"edges": 312, "stale": 2, "missing": 0}`（`~/.hermes/config.yaml` 未 pin；`/srv/hermes-worker-control/private_service_proxy.py` 已 pin，切勿直接修改）。
+   - **NEW 基线**：`{"edges": 519, "stale": 2, "missing": 0}`（`/etc/systemd/system/hermes-legacy-hindsight.service` 已 pin，切勿修改；`/srv/hermes-runtime/config.yaml` 未 pin）。
+3. **已知非本轮遗留项（勿误判为回归）**：
+   - OLD 存在历史 `cold-audit` 事件 `cold-incident-legacymem_9de8dd1b561941858a810ec272381b1b`（`needs_review`），属于既有治理人工复核项，**严禁绕过**。
+4. **代码仓库与镜像约定**：
+   - **权威本地 Git 仓库**：WSL `/home/administrator/repos/hermes-memory-installer`（`main` = `41914d9` `v4.0.0`；`local/soak-48h` = `8205b1f` 本地观察分支，暂未推 GitHub）。
+   - **OneDrive 镜像**：`OneDrive/test/projects/hermes-memory-installer`（Git 镜像）与 `OneDrive/CodeX/projects/hermes-memory-installer`（纯文件镜像），修改权威仓库后应保持双目录同步。
+   - **安全红线**：任何文档、代码、测试或日志中严禁写入明文密码、API Key、Cookie 或 Bearer Token。
+
+---
+
+## 7. 接手审计发现（2026-12-23，观察期内只读审计） / Takeover Audit Findings (2026-12-23, read-only during soak)
+
+> 审计人：Claude Code（接手）。全程只读：未修改任何服务器、未推送 GitHub。标注 **[已核实]** 为实测事实，**[推测]** 为待验证假设。
+> Auditor: Claude Code (takeover). Read-only: no server changes, no GitHub push. **[verified]** = observed fact, **[hypothesis]** = needs confirmation.
+
+### 7.1 与本文档第 3/6 节"零故障"结论不一致的线上事实 / Live facts contradicting the "zero errors" claim
+1. **[已核实/verified] OLD `memory-guardian.service` 每 30 分钟失败**（`status=2`, `ValueError`），最后一次成功 `2026-12-22 01:00 PST`。错误来自 `legacy_guardian_client.py` 的完整性校验链。**[推测/hypothesis]** 与 12-22 `flock` pin 修复/`util-linux` 升级相关，需在获批后跑一次带详细错误的诊断确认具体校验项。
+2. **[已核实/verified] OLD `gbrain-orphan-catchup.service` 每 5 分钟失败**（`native_add_link_rejected`），最后一次成功 `2026-12-22 14:22 PST`，与 gbrain `0.47.5 -> 0.60.879` 升级时间吻合。**[推测]** 0.60 的 `add_link` 语义/权限变化。
+3. **[已核实] guardian 最后一份正常快照（12-22）**：GBrain 节点 `37,207/40,000`（`93%`，level=`action`），`failed_operations=2282`，Hindsight `last_consolidated_at=2026-10-03`（整理停滞近 3 个月，`pending_consolidation=3802`）。
+4. **[已核实] OLD KMM 召回从未生效**：`~/.hermes/config.yaml` 设置 `KMM_NOTES_ROOT`，而 `hermes_memory/mcp_server.py` 读取 `KMM_NOTES_DIR`，默认 `/srv/knowledge/notes` 在 OLD 不存在 → KMM 层静默返回空。
+5. **[已核实] OLD 部署代码 = `local/soak-48h` (`8205b1f`)**，8 个模块 SHA-256 一致。
+6. **[未完成] NEW 未能访问**：本机现有密钥对 NEW 被拒；公司账号/跳板访问需负责人授权。NEW 状态仍以第 3 节同事记录为准（未独立复核）。
+
+### 7.2 GitHub CI 失败根因 / CI root cause
+- **[已核实]** `release-check` 失败仅因 4 个测试硬编码 `3.5.2`（`tests/test_install.py` ×3、`tests/test_install_memory_quality.py` ×1），而 `VERSION=4.0.0`。CI 其余步骤本地全部通过。修复成本：改 4 处断言。
+- 注意：工作区未提交的本文档含私有路径，会使 `test_public_repository_does_not_contain_private_server_paths` 失败 —— 本文档提交前需脱敏或加入审计白名单。
+
+### 7.3 代码缺陷（按严重度） / Code defects (by severity)
+| # | 位置 / Where | 问题 / Issue | 影响 / Impact |
+|---|---|---|---|
+| C1 | `mcp_server.tool_memory_health` | `ok` 恒为 True（`lite_stats["active"] >= 0`） | `mcp-health.json "ok": true` 不能作为健康证据 |
+| C2 | `scripts/openmausbot_memory_sync.py` | Hindsight 推送失败后仍更新 `synced_files` stat → 下次 stat 快路径跳过，**失败分片永不重试** | Hindsight 短暂故障 = 永久缺失共享记忆 |
+| C3 | 同上 + `memory_forget` | 本地 orphan GC 与 tombstone 不删除 Hindsight 文档 | 已删除/遗忘内容仍可被共享召回（隐私/合规） |
+| C4 | `mcp_server.handle_rpc` | 工具异常无捕获（如 `limit="abc"`）→ stdio 进程退出 / HTTP 断连 | 单个坏参数打断 MCP 会话 |
+| C5 | `mcp_server._lite_store()` | 每次调用新建 `LiteMemoryStore` → `_init_schema` 执行写事务 | 读路径产生写锁；只读连接缓存每次失效 |
+| C6 | `mcp_server._kmm_notes_recall` | 缓存键为顶层目录 mtime，笔记在多级子目录 | 长驻 HTTP 服务召回陈旧笔记直至重启 |
+| C7 | `sleep_consolidator` | LLM 自定 `fact_key` 可静默覆盖人写事实；流程默认 `outcome=success` 每晚自增；无来源溯源 | 记忆投毒 / 自我强化（参见 MemoryGraft、Dash et al. 2606.04329 对 HERMES 的实测） |
+| C8 | `lite_store.recall` | 纯 OR bigram 匹配、无阈值，`abstained` 基本不会触发 | 低相关结果噪声 |
+| C9 | `scripts/openmausbot_memory_sync.py` vs `connectors.py` | 敏感规则/分片逻辑重复复制 | 安全规则漂移风险 |
+| C10 | HTTP MCP | 未设 token 时无鉴权；协议版本回显客户端；notification 返回 200 而非 202 | 本机任意用户可调用 `memory_forget`；与 MCP 2026-07-28 规范不完全一致 |
+| C11 | `eval_bench` | 11 个自编合成用例满分 1.000 | 不能代表真实召回质量 |
+
+### 7.4 建议执行顺序（待负责人确认） / Proposed order (pending owner sign-off)
+- **P0（观察期结束前评估，不擅自修改）**：判断 7.1 中 OLD 两个失败单元是否构成观察期"失败"；在未查明前**暂缓**删除 Hindsight `0.9.2` 回滚 venv 与旧 PG 库。
+- **P1**：修 CI 4 处断言；修 C1/C2/C4/KMM 环境变量（小改动、高收益）；查明 guardian 与 orphan-catchup 根因；处理 GBrain 93% 容量与 Hindsight 整理停滞。
+- **P2**：C3（Hindsight 文档删除联动）、C5/C6、C7（蒸馏结果进入"待审"状态或限定 `fact_key` 命名空间 + 来源字段）、C9 去重、C10 协议对齐。
+- **P3（战略）**：评估 Hermes Agent 官方原生 Hindsight provider（2026-04 起）能否替代 sidecar 中重叠部分，sidecar 聚焦 OpenMausBot/KMM 汇聚与治理；用真实脱敏查询集替换合成 eval。
+
+---
+
+## 8. 执行报告：审计修复已部署（2026-12-23 03:45 PST） / Execution Report: Audit Fixes Deployed
+
+> 负责人指示"立即修复并同步到服务器"。按其早前指令**未推送 GitHub**；代码在本地分支 `fix/v4.0.1-audit`（基于 `local/soak-48h`）。版本号保持 `4.1.0`（soak 现状），GitHub 版本口径待负责人确认。
+> Owner instructed "repair and sync to servers now". Per the earlier freeze instruction **nothing was pushed to GitHub**; code is on local branch `fix/v4.0.1-audit` (based on `local/soak-48h`). Version left at `4.1.0`; GitHub versioning pending owner decision.
+
+### 8.1 已修复并上线 / Fixed and live
+| 缺陷 | 修复 | 线上验证 |
+|---|---|---|
+| C1 健康检查恒为 ok | `ok` = Hindsight 可达，新增 `degraded` | NEW `ok=True degraded=[]`；OLD `ok=True degraded=['gbrain']`（OLD 无本地 gbrain HTTP，预期） |
+| C2 推送失败永不重试 | 失败文件写 `mtime_ns=-1` 强制下轮重读 | NEW 184/184 warm 分片已同步，无需补推 |
+| C3 删除/遗忘不同步 Hindsight | 孤儿分片与 `memory_forget` 调用 Hindsight 1.4.1 `DELETE /documents/{id}`；删除失败保留本地行以重试 | 接口已在 NEW openapi 确认 |
+| C4 工具异常杀死会话 | 捕获并返回 `isError` | NEW/OLD 坏参数实测 `isError=True` 会话存活 |
+| C5 每次调用写事务 | `LiteMemoryStore` 单例 | — |
+| C6 KMM 缓存不感知子目录 | 签名 = 文件数 + 最新 mtime | — |
+| C7 蒸馏投毒/自我强化 | `fact_key` 加 `sleep:` 命名空间 + `unverified` 标签；流程不再自加 success | 回归测试覆盖（现有 10 条历史蒸馏数据未迁移） |
+| C10 notification 返回 200 | 返回 202 | NEW 实测 `202`；无 token `401` |
+| **新增 C12** Hindsight 1.4 分数字段改名（`final`/`reranker`） | 读取 `reranker`；跨层去重剥离 `[bot / file]` 前缀 | 修复前 "社媒运营" 召回 5/5 全为 FTS；修复后 Hindsight 4 + FTS 2；"gbrain upgrade" 命中 KMM 3 条 |
+| **KMM 环境变量** | 兼容 `KMM_NOTES_ROOT` | OLD KMM 召回从 0 → 3 条（57 篇笔记） |
+| CI 失败 | 版本断言读取 `pyproject.toml` | 本地 `320 passed, 2 skipped` |
+
+部署细节：NEW `/srv/hermes-memory-sidecar/{hermes_memory/*.py, openmausbot_memory_sync.py, scripts/openmausbot_memory_sync.py}`，备份 `.backup-20261223-audit/`，已重启 `memory-sidecar-mcp-http.service`；OLD `/opt/hermes-memory-sidecar/hermes_memory/*.py`，备份 `.backup-20261223-audit/`（stdio 进程随 Hermes 会话自动加载）。部署后 pin：NEW `519/2/0`、OLD `312/2/0` 未变。
+回滚：将 `.backup-20261223-audit/` 内文件拷回原位并重启 `memory-sidecar-mcp-http.service`。
+
+### 8.2 未修复，等待负责人决定（涉及 Rule L1 pin 红线） / Not fixed — pending owner decision (Rule L1)
+| 单元 | 根因 | 状态 |
+|---|---|---|
+| NEW `hermes-legacy-gbrain-embedding-catchup` / `-stale-maintenance` | **[已核实]** `legacy_gbrain_safe_maintenance.py` 的 `PINS` 固定了 `/usr/local/bin/gbrain` 旧 wrapper 哈希 `d00b544f…`；12-22 16:22 UTC 升级后 wrapper 指向 `/srv/gbrain-0.60.879.0/gbrain`（`918b621d…`） | 改哈希需级联修改 `legacy_gbrain_embedding_catchup.py`、`lifecycle_runtime_topology.py`、`memory_lifecycle_soak.py` 并重建 pin 基线；且需先验证 0.60 `maintain --safe --json` 输出与旧解析器兼容 |
+| OLD `memory-guardian` | **[推测]** 同类 legacy 完整性校验链（`legacy_guardian_client.py` → NEW `legacy_guardian_action.py`）；NEW 侧路径 pin 无漂移 | 需一次带详细错误的诊断运行 |
+| OLD `gbrain-orphan-catchup` | **[推测]** gbrain 0.60 `add_link` 契约变化（新增 link_type 注册/时间语义校验）；脚本丢弃了错误文本 | 需一次捕获返回文本的诊断调用 |
+
+### 8.3 监控 / Monitoring
+- 巡检脚本：只读，检查双机失败单元、sidecar 健康、同步推送/删除失败、pin 漂移、OLD 隧道。当前会话每小时 :17 运行（会话级，非持久）。
+- 建议：将同等检查固化为服务器侧 systemd timer + 现有告警通道（需负责人同意）。
+
+---
+
+## 9. Hermes + OpenMausBot 组合部署工具（2026-12-23） / Combined Deploy Tool
+
+- **新增 / Added**：`hermes_memory/deploy.py`（CLI `hermes-memory-deploy`，或 `python3 -m hermes_memory.deploy`）。它为 Hermes 和 OpenMausBot 安装一套共享记忆：一个启动器 `<prefix>/bin/hermes-memory-mcp`、一个 Lite 库（Pro 模式下共用同一个 Hindsight bank），数据目录为 `2775 root:<OMB组>`，库文件为 `0664`。
+  Installs one shared memory for Hermes and OpenMausBot: one launcher `<prefix>/bin/hermes-memory-mcp`, one Lite DB (one shared Hindsight bank in Pro mode), with the data dir at `2775 root:<OMB group>` and the DB file at `0664`.
+- **流程 / Flow**：检测 → 预览（`--dry-run`）→ 确认（`--yes`）→ 备份并执行 → 分别以 root 和 OMB 服务用户身份验证 `tools/list` → 写清单；回滚用 `--rollback latest`（数据保留）。
+  Detect → preview (`--dry-run`) → confirm (`--yes`) → back up and apply → verify `tools/list` as root and as the OMB service user → write manifest; roll back with `--rollback latest` (data kept).
+- **检测依据（已核实）/ Detection basis (verified)**：OpenMausBot 0.1.212，从 systemd 单元的 `openmausbot … serve` 解析出 `--data-dir`、`User`、`Group`；MCP 写入 `<data_dir>/config.json` 的 `mcpServers`。Hermes 写入 `config.yaml` 的顶层 `mcp_servers:`，以托管块文本插入，保留注释，并用 YAML 回读校验。
+  OpenMausBot 0.1.212: `--data-dir`, `User` and `Group` parsed from the systemd unit's `openmausbot … serve`; MCP written to `mcpServers` in `<data_dir>/config.json`. Hermes: written to top-level `mcp_servers:` in `config.yaml` as a managed text block that keeps comments, validated by reading the YAML back.
+- **冲突策略 / Conflict policy**：已存在非本工具管理的 `memory-sidecar` 条目时报告冲突，并以退出码 3 中止，不做任何修改。
+  An existing `memory-sidecar` entry not managed by this tool is reported as a conflict, and the run aborts with exit code 3 without changing anything.
+- **验证 / Verification**：`tests/test_deploy_combo.py` 共 8 项，全量测试 `328 passed`。在 NEW 上用生产配置的**副本**做了沙盒端到端：冲突拦截 `rc=3` ✅；root 和 `omb-office` 都能启动 MCP ✅；root 写入后 `omb-office` 能召回 ✅；`omb-office` 写入 ✅；生产配置未改动（mtime 不变），沙盒已清理。
+  `tests/test_deploy_combo.py` has 8 cases; full suite `328 passed`. Sandbox end-to-end on NEW using **copies** of the production configs: conflict blocked with `rc=3` ✅; MCP launched as both root and `omb-office` ✅; a root write is recalled by `omb-office` ✅; `omb-office` write ✅; production configs untouched (mtime unchanged); sandbox cleaned up.
+- **测试中发现并修复的缺陷 / Bugs found and fixed during testing**：①把自身生成的单元误判为 OpenMausBot 单元，导致重复部署时检测失败；②同一秒内两次部署的备份目录相同，会互相覆盖，现改为微秒级时间戳并禁止复用目录。
+  (1) Our own generated units were misdetected as the OpenMausBot unit, breaking detection on redeploy. (2) Two deploys within the same second shared a backup directory and overwrote each other; now microsecond timestamps, and reusing a directory is refused.
+- **NEW 现状 / NEW status**：NEW 上的现有部署是手工搭建的（`/srv/hermes-memory-sidecar` 与 `/srv/magic-office/bin/memory-sidecar-mcp`），本工具不接管它。如需迁移，先删除两处旧的 `memory-sidecar` 条目，再运行本工具。
+  NEW's existing deployment was built by hand (`/srv/hermes-memory-sidecar` and `/srv/magic-office/bin/memory-sidecar-mcp`) and is not taken over by this tool. To migrate, delete the two old `memory-sidecar` entries first, then run the tool.
+- **多 agent 方案 / Multi-agent plan**：只做规划，未实施，见 `docs/multi-agent-memory-plan.md`（含已核实与未核实的格式表）。
+  Planned only, not implemented; see `docs/multi-agent-memory-plan.md` (includes the table of verified and unverified formats).
+
+### 9.1 legacy pin 失败单元：决定与修复步骤 / Legacy pin failures: decision and fix procedure
+**决定 / Decision**：本轮不修改 Rule L1 pin 链。原因是需要连锁修改 4 个以上受保护文件，而且 gbrain 0.60 与旧版 0.47 维护脚本的兼容性无法验证。这些单元在 preflight 阶段即失败，没有执行任何写操作，所以不会造成数据损坏。
+This round does not modify the Rule L1 pin chain: that would cascade into 4+ protected files, and gbrain 0.60's compatibility with the old 0.47 maintenance scripts can't be verified. The units fail at preflight before any write, so they cause no data damage.
+
+**由 legacy 治理负责人执行的步骤 / Steps for the legacy governance owner**：
+1. 在 NEW 的 staging 环境，用 `/srv/gbrain-0.60.879.0/gbrain maintain --safe --json` 对 legacy namespace 的副本运行一次，核对输出的 `mode`、`actions[].name/status`、`before/after.health/doctor` 是否仍满足 `legacy_gbrain_safe_maintenance.py` 的解析要求。
+   On NEW staging, run `/srv/gbrain-0.60.879.0/gbrain maintain --safe --json` once against a copy of the legacy namespace, and check that the output's `mode`, `actions[].name/status` and `before/after.health/doctor` still satisfy `legacy_gbrain_safe_maintenance.py`'s parser.
+2. 如果兼容，把 `PINS['/usr/local/bin/gbrain']` 更新为 `918b621d…`（新 wrapper 的哈希）；再依次更新 `legacy_gbrain_embedding_catchup.py` 的 `SAFE_SHA`、`lifecycle_runtime_topology.py` 与 `memory_lifecycle_soak.py` 中对应的 pin；然后重建 `/etc/hermes/pin-graph-baseline.json`，并确认 `hermes-pin-drift` 结果仍为 `519/2/0`。
+   If compatible, update `PINS['/usr/local/bin/gbrain']` to `918b621d…` (the new wrapper's hash); then update `SAFE_SHA` in `legacy_gbrain_embedding_catchup.py` and the matching pins in `lifecycle_runtime_topology.py` and `memory_lifecycle_soak.py`; then rebuild `/etc/hermes/pin-graph-baseline.json` and confirm `hermes-pin-drift` still reports `519/2/0`.
+3. 如果不兼容，改用 gbrain 0.60 原生维护，并停用两个 legacy timer。
+   If not compatible, switch to gbrain 0.60's native maintenance and disable the two legacy timers.
+4. OLD `gbrain-orphan-catchup`：在 `gbrain_deorphan_index.py` 中记录 `result.content` 的错误文本（目前被丢弃），确定 0.60 `add_link` 的拒绝原因后再修复（推测与 link_type 注册或时间语义校验有关）。
+   OLD `gbrain-orphan-catchup`: log the error text from `result.content` in `gbrain_deorphan_index.py` (currently discarded), identify why 0.60 `add_link` rejects the call, then fix it (suspected to involve link_type registration or temporal-semantics checks).
+5. OLD `memory-guardian`：用带详细错误的方式运行一次 `legacy_guardian_client` 的 preflight，确定具体是哪一项 `ValueError`。
+   OLD `memory-guardian`: run `legacy_guardian_client`'s preflight once with verbose errors to pin down which `ValueError` fires.
+6. **在上述问题解决前，不要删除 Hindsight 0.9.2 回滚环境和旧的 PG 库。**
+   **Until these are resolved, do not delete the Hindsight 0.9.2 rollback environment or the old PG databases.**
+
+---
+
+<!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
+
 # Development Continuation Status — 2026-06-26
 
 This document is the current source of truth for the next development stage.

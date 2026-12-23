@@ -107,6 +107,19 @@ Memory Sidecar 的目标是把记忆能力从智能体主进程中解耦出来�
 - 三重安全门禁：高敏文件名黑名单、段落级密钥正则拦截、`<!-- memory-sidecar-recall -->` 防回声循环去重
 - 自动冷温分层（专题笔记与 3 天内日志进共享 Hindsight 温层 + CJK FTS5；超过 3 天历史日志归入冷层）
 
+## Hermes + OpenMausBot 组合部署
+
+一条命令为两个 agent 安装同一套共享记忆：**一个启动器、一个 Lite 库**（Pro 模式下是**同一个 Hindsight bank**）。Hermes 会话里记住的事实，OpenMausBot 的机器人也能召回，反之亦然。
+
+```bash
+sudo python3 -m hermes_memory.deploy --dry-run                       # 检测 + 预览，不做任何修改
+sudo python3 -m hermes_memory.deploy                                 # 确认后执行（Lite 模式）
+sudo python3 -m hermes_memory.deploy --hindsight-url http://127.0.0.1:8890 --bank hermes   # Pro：共享 Hindsight bank
+sudo python3 -m hermes_memory.deploy --rollback latest               # 恢复配置、移除定时任务（数据保留）
+```
+
+它会自动检测 Hermes（`config.yaml`）和 OpenMausBot（从 systemd 单元解析数据目录、运行用户与组），安装到 `/opt/hermes-memory-sidecar`，并创建 setgid 且组可写的共享数据目录，让两个服务用户都能写入。同一个启动器会分别注册到 OpenMausBot 的 `config.json`（`mcpServers`）和 Hermes 的 `config.yaml`（`mcp_servers`，以托管块插入，保留原有注释），然后安装同步与夜间整理定时任务，最后分别以 root 和 OpenMausBot 服务用户身份验证 MCP `tools/list`。如果已存在非本工具管理的 `memory-sidecar` 条目，会报告为冲突，且不执行任何修改。部署后请重启 OpenMausBot 以加载新服务。
+
 ## 快速安装
 
 ```bash

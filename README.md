@@ -118,6 +118,19 @@ Add to any MCP-compatible client (`config.json` / Claude Code / Cursor / OpenMau
 - 3-layer safety gate: sensitive filename denylist, paragraph-level secret scanner, and `<!-- memory-sidecar-recall -->` echo-loop stripping
 - Warm/cold tiering (`<= 3 days` & topic notes → shared Hindsight bank + CJK FTS5; `> 3 days` logs → cold FTS5 archive)
 
+## Hermes + OpenMausBot Combined Deploy
+
+One command installs a single shared memory sidecar for both agents: **one launcher, one Lite DB** (and in Pro mode **one Hindsight bank**), so facts remembered in a Hermes session are recalled by OpenMausBot bots and vice versa.
+
+```bash
+sudo python3 -m hermes_memory.deploy --dry-run                       # detect + preview, changes nothing
+sudo python3 -m hermes_memory.deploy                                 # apply after confirmation (Lite mode)
+sudo python3 -m hermes_memory.deploy --hindsight-url http://127.0.0.1:8890 --bank hermes   # Pro: shared Hindsight bank
+sudo python3 -m hermes_memory.deploy --rollback latest               # restore configs, remove units (data kept)
+```
+
+What it does: detects Hermes (`config.yaml`) and OpenMausBot (data dir, service user and group parsed from its systemd unit); installs to `/opt/hermes-memory-sidecar`; creates a setgid, group-writable shared data dir so both service users can write; registers the same launcher in OpenMausBot `config.json` (`mcpServers`) and Hermes `config.yaml` (`mcp_servers`, as a managed block that keeps your comments); installs sync and nightly consolidation timers; then verifies MCP `tools/list` both as root and as the OpenMausBot service user. An existing unmanaged `memory-sidecar` entry is reported as a conflict and nothing is applied. Restart OpenMausBot afterwards so it loads the new server.
+
 ## Quick Start
 
 ```bash
