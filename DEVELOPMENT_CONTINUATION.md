@@ -326,6 +326,14 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 
 **重试修复已在真实故障中验证 / Retry fix proven in a real failure**：08:46:59 PST 再次换代中止，30 秒后重试，08:49:18 发布成功。 / Aborted again at 08:46:59 PST, retried after 30 s, published at 08:49:18.
 
+### 10.7 故障接续任务缺失协议文件（2026-12-23 09:50 PST） / Missing protocol file for the incident follow-up job
+
+**现象 / Symptom**：OLD 任务 `7dedbfb32217`（故障工程接续与业务验收）每轮都要先读 `~/.hermes/cache/fault-notification-closure-20261212/notification-engineering-protocol.md`，但整个目录已不存在。12-23 23:37、23:54 和 12-24 01:08 CST 三次读取均失败。 / The job reads this file first on every run, but the whole directory was gone; three reads failed.
+
+**处理 / Fix**：从会话库按顺序重放首次写入和 5 次修改，全部成功套用，SHA-256 `630acc810de0eacc…`，已放回（目录 0700，文件 0600），备份在 `~/.hermes/scripts/.backup-20261223-audit/`。**局限**：会话库中没有成功读取记录，无法与删除前的版本逐字核对。 / Rebuilt from the session database by replaying the first write and 5 edits, all of which applied. **Limit**: no successful read is on record, so it could not be compared with the version that was deleted.
+
+**未查明 / Unknown**：删除者和时间。已排除 `cache-cleaner.py`（只清理 `~/knowledge/cache`）。`~/.hermes/cache/cold-recovery-r3` 也曾缺失（见 10.5）；不要把长期需要的文件放在 `cache/` 下。 / What deleted it and when. `cache-cleaner.py` is ruled out. `cold-recovery-r3` had also gone missing; do not keep long-lived files under `cache/`.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
