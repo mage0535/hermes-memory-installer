@@ -25,6 +25,8 @@ jobs:
         run: python -m pytest -q
       - name: Memory quality smoke eval
         run: python -m memory_eval.runner --mode smoke --registry default
+      - name: LongMemEval-Lite bilingual benchmark
+        run: python -m hermes_memory.eval_bench
       - name: Public repository audit
         run: python bin/hermes-memory audit-repo --format text
       - name: Installer dry run

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hermes-memory-sidecar"
-version = "3.7.0"
-description = "Production-grade, agent-agnostic memory sidecar for Hermes, OpenMausBot, Claude Code, Codex, and Cursor."
+version = "4.0.0"
+description = "Dual-mode (Lite zero-infra SQLite + Pro PG18/Hindsight/GBrain) agent-agnostic memory sidecar with native MCP, CJK FTS5, procedural memory, and sleep-time consolidation."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
@@ -16,5 +16,10 @@ observability = ["langsmith>=0.1.0"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]
-hermes-memory-mcp = "scripts.memory_sidecar_mcp:serve_stdio"
+hermes-memory-mcp = "hermes_memory.mcp_server:main"
+hermes-memory-sleep = "hermes_memory.sleep_consolidator:main"
+hermes-memory-bench = "hermes_memory.eval_bench:run_longmemeval_lite"
 openmausbot-memory-sync = "scripts.openmausbot_memory_sync:main"
+
+[tool.setuptools.packages.find]
+include = ["hermes_memory*", "memory_eval*", "governance*", "gbrain_edges*", "mtm*", "memory_ops*"]
