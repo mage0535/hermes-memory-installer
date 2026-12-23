@@ -246,6 +246,19 @@ Keep `/srv/hindsight/.venv-0.9.2-backup`, the old PG18 DBs and `/mnt/data/upgrad
 **未做 / Not done**：#4（推送 GitHub，等观察期结束）；#9（把 NEW 迁移为托管部署，观察期内不动生产环境）；#11、#12、#13、#15、#16 属于功能开发，按需排期。
 #4 (GitHub push, after the soak); #9 (migrate NEW to a managed deployment; production stays untouched during the soak); #11, #12, #13, #15, #16 are feature work, to be scheduled as needed.
 
+### 10.1 后续处理与更正（2026-12-23 08:10 PST） / Follow-up and corrections (2026-12-23 08:10 PST)
+
+本节与上表冲突时，以本节为准。 / Where this section conflicts with the table above, this section wins.
+
+| 事项 / Item | 结果 / Result |
+|---|---|
+| 1c `故障工程接续与业务验收` | **已修复。** 在 OLD 重建了空目录 `~/.hermes/cache/cold-recovery-r3`（root，0700），没有写入任何状态文件：触发器允许控制文件缺失并使用默认值，只是要求父目录存在。23:38 和 23:55 CST 两次定时运行成功，失败计数归零。每次运行都会调用 LLM agent（约 11 万字节的运行记录，每 15 分钟一次），注意费用。 / **Fixed.** Recreated the empty folder `~/.hermes/cache/cold-recovery-r3` on OLD (root, 0700) with no state files: the trigger accepts a missing control file and uses defaults, but needs the parent folder. The 23:38 and 23:55 CST scheduled runs succeeded and the failure count is 0. Every run calls an LLM agent (about 110 KB of run record, every 15 minutes), so watch the cost. |
+| `book-index-auto-scan` | **已修复。** KMM v0.4.0 删除了 `book_keyword_index.py`，但该定时任务仍依赖它。已从 12-17 留存副本恢复（SHA-256 `89200d7c6a852308…`，与升级前 KMM 备份一致），手动扫描返回 0。下次定时运行：12-24 03:00 CST。 / **Fixed.** KMM v0.4.0 dropped `book_keyword_index.py`, which this job still needs. Restored from the 12-17 preserved copy (SHA-256 `89200d7c6a852308…`, same as the pre-upgrade KMM backup); a manual scan returned 0. Next scheduled run: 12-24 03:00 CST. |
+| `告警修复与新机故障登记` | **不改。** 任务本身正常，返回失败是因为 `source_evidence_gap`：历史执行记录被清理后，缺口按设计永久保留，代码里没有确认入口。清除缺口等于改审计记录；要停止报错，需由负责人增加正式的确认机制。 / **Left as is.** The job works; it exits as failed because of `source_evidence_gap`. Once old execution records are pruned, the gap is kept permanently by design and the code has no way to acknowledge it. Clearing it would alter an audit record; stopping the errors needs an owner-approved acknowledgement mechanism. |
+| 冷库任务 / Cold-archive jobs | 仍失败。`17cb7ff5` 已从 `queued` 变为 `needs_review`，与 `9de8dd1b` 一样等待人工审核，不得绕过。`冷库索引刷新` 的下次运行是 12-24 01:10 CST，修复属主后尚未验证。 / Still failing. `17cb7ff5` went from `queued` to `needs_review` and, like `9de8dd1b`, awaits human review; do not bypass. `冷库索引刷新` (index refresh) next runs 12-24 01:10 CST and is not yet verified since the ownership fix. |
+| 7 GBrain 容量 93% / Capacity 93% | **更正：目前不是风险。** 这个数字来自 OLD 本地 Hindsight 的节点数，不是 GBrain。12-19 起一直停在 37,207，没有增长。40,000 是 guardian 的策略值，代码标明 `server_write_limit_verified: False`，超过后只改变告警级别。 / **Correction: not a current risk.** The number is the node count of OLD's local Hindsight, not GBrain. It has stayed at 37,207 since 12-19. The 40,000 figure is a guardian policy value, marked `server_write_limit_verified: False` in the code; exceeding it only changes the alert level. |
+| Hindsight 整理积压 / Consolidation backlog | **配置选择，不是故障。** NEW 的 `HINDSIGHT_API_CONSOLIDATION_LLM_PROVIDER=none`，因此从不整理（`hermes` bank 有 102,513 条待整理）。启用需要接入 LLM 并承担费用，由负责人决定。 / **A configuration choice, not a fault.** NEW has `HINDSIGHT_API_CONSOLIDATION_LLM_PROVIDER=none`, so it never consolidates (102,513 pending in the `hermes` bank). Enabling it needs an LLM and its cost; owner's decision. |
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
