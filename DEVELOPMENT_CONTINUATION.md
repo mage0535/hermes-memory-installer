@@ -259,6 +259,23 @@ Keep `/srv/hindsight/.venv-0.9.2-backup`, the old PG18 DBs and `/mnt/data/upgrad
 | 7 GBrain 容量 93% / Capacity 93% | **更正：目前不是风险。** 这个数字来自 OLD 本地 Hindsight 的节点数，不是 GBrain。12-19 起一直停在 37,207，没有增长。40,000 是 guardian 的策略值，代码标明 `server_write_limit_verified: False`，超过后只改变告警级别。 / **Correction: not a current risk.** The number is the node count of OLD's local Hindsight, not GBrain. It has stayed at 37,207 since 12-19. The 40,000 figure is a guardian policy value, marked `server_write_limit_verified: False` in the code; exceeding it only changes the alert level. |
 | Hindsight 整理积压 / Consolidation backlog | **配置选择，不是故障。** NEW 的 `HINDSIGHT_API_CONSOLIDATION_LLM_PROVIDER=none`，因此从不整理（`hermes` bank 有 102,513 条待整理）。启用需要接入 LLM 并承担费用，由负责人决定。 / **A configuration choice, not a fault.** NEW has `HINDSIGHT_API_CONSOLIDATION_LLM_PROVIDER=none`, so it never consolidates (102,513 pending in the `hermes` bank). Enabling it needs an LLM and its cost; owner's decision. |
 
+### 10.2 OLD Hermes 定时任务故障统计与冷库根因（2026-12-23 08:30 PST） / OLD Hermes cron fault statistics and cold-archive root causes
+
+**统计 / Statistics**：`executions.db` 最近 1,000 次执行（12-23 07:21 至 12-24 00:07 CST）中有 382 次失败。244 次已确认来自脚本属主被改（189 次 `submission_transport_changed`，55 次 `dependency_parent_untrusted`）；另有 104 次 `ValueError`（告警登记 58、市场数据 46）很可能同因，但未逐条核实。属主已修复。
+382 of the latest 1,000 executions failed. 244 are confirmed as the script-ownership change (189 `submission_transport_changed`, 55 `dependency_parent_untrusted`); another 104 `ValueError` (alert registry 58, market data 46) are probably the same cause but were not checked one by one. Ownership is fixed.
+
+**频率 / Frequency**：按负责人要求，`故障工程接续与业务验收` 由每 15 分钟改为每 60 分钟（`hermes cron edit`）；原配置备份在 `~/.hermes/scripts/.backup-20261223-audit/jobs.json.pre-hourly`。
+At the owner's request, the incident follow-up job went from every 15 to every 60 minutes (`hermes cron edit`); the old config is backed up at the path above.
+
+| 卡住的请求 / Stuck request | 原始失败 / Original failure | 根因 / Root cause |
+|---|---|---|
+| cold-import `17cb7ff5` | exit 2, `ValueError` | **[代码与现状吻合，未重跑证实]** 12-22 升级 GBrain 0.60 后，`hermes-legacy-gbrain.service` 的命令变为 `/srv/gbrain-0.60.879.0/gbrain serve --http --port 8878`；`legacy_cold_actions.py:148` 写死旧命令 `bun run /srv/gbrain/src/cli.ts serve …`，不符即抛 `writer_actual_command_changed`。升级前 12-21、12-22 共 67 次导入全部成功，升级后第一次就失败。 / **[Code and current state agree; not confirmed by a rerun]** After the 12-22 GBrain 0.60 upgrade the service command changed, but `legacy_cold_actions.py:148` hard-codes the old one and raises `writer_actual_command_changed`. All 67 imports on 12-21 and 12-22 succeeded; the first one after the upgrade failed. |
+| cold-audit `9de8dd1b` | exit 2, `TimeoutExpired` | 审计子进程超过 110 秒上限；同类请求平时最快 7 秒。底层变慢的原因未确认。 / The audit subprocess exceeded its 110 s limit; the same action can take as little as 7 s. Why it was slow is not confirmed. |
+| cold-progress `0d272546`, cold-completion `15a3c6b9` | `unknown` | 都在约 900 秒时被中止，与上面的审计发生在同一小时（12-20 08:55–09:55 UTC）。 / Both were cut off at about 900 s, within the same hour as the audit above (12-20 08:55–09:55 UTC). |
+
+**为什么没有直接修 / Why it was not fixed right away**：`legacy_cold_actions.py` 被 `CODE-MANIFEST.json` 固定，后者又被 `legacy_maintenance_worker.py` 固定，再往上还有 `legacy_gbrain_safe_maintenance.py`、`weekly_authority_recovery_1740_r1/r2.py`、`legacy_maintenance_client.py`、`lifecycle_runtime_topology.py`、`memory_lifecycle_soak.py` 等，跨 NEW 和 OLD。修改需级联更新并重建 pin 基线（Rule L1），须负责人明确批准。另外，修好代码不会自动释放 4 个旧请求槽：需由负责人批准按原编号结案（先例：`cold-audit.private.json.legacymem_e17beb29….reconciled.json`），保留原失败记录、禁止重放。
+The file is pinned by a manifest, which is pinned by the worker, which is pinned by about ten more files on NEW and OLD. A fix means updating that chain and regenerating the pin baseline (Rule L1), which needs explicit owner approval. Fixing the code also doesn't release the 4 old request slots: the owner must approve closing them by original ID (precedent above), keeping the failure records and with no replay.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
