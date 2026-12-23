@@ -64,10 +64,16 @@ def test_openmausbot_sync_blocks_sensitive_files_and_secrets_and_echo():
         assert res1["chunks_blocked_secret"] == 1
         assert res1["chunks_indexed"] == 2
 
-        # Second run must be idempotent (0 new chunks indexed)
+        # Second run must hit O(1) stat fast-path (0 disk reads, 0 new chunks)
         res2 = omb.sync_openmausbot(data_dir=root, state_db=state_db, push_hindsight=False)
         assert res2["chunks_indexed"] == 0
+        assert res2["files_stat_skipped"] == 2
         assert res2["chunks_unchanged"] == 2
+
+        # Deleting a file must prune its orphaned chunks from DB and FTS5
+        (mem / "社媒运营.md").unlink()
+        res3 = omb.sync_openmausbot(data_dir=root, state_db=state_db, push_hindsight=False)
+        assert res3["chunks_pruned"] == 1
 
         # Echo block must NOT be present in FTS5
         conn = sqlite3.connect(str(state_db))
@@ -77,6 +83,25 @@ def test_openmausbot_sync_blocks_sensitive_files_and_secrets_and_echo():
         ).fetchall()
         assert echo_hits == []
         conn.close()
+
+
+def test_cross_layer_rrf_dedup_and_control_char_safety():
+    # Control chars / FTS operators must not crash FTS5 MATCH
+    safe = cjk_fts.build_cjk_fts_match('AND OR\x00 "记忆体"')
+    assert "\x00" not in safe and "记忆" in safe
+
+    # Duplicate text across layers fuses RRF scores into one deduplicated entry
+    fused = mcp._fuse_candidates(
+        [
+            {"id": "hs:1", "layer": "warm:hindsight", "text": "外挂记忆体已升级至v3.7", "score": 0.016},
+            {"id": "omb:1", "layer": "warm:openmausbot_fts", "text": "外挂记忆体已升级至v3.7", "score": 0.018},
+        ],
+        tombstones=set(),
+        limit=5,
+    )
+    assert len(fused) == 1
+    assert fused[0]["score"] == 0.034
+    assert fused[0]["also_in"] == ["warm:openmausbot_fts"]
 
 
 def test_mcp_stdio_rpc_recall_remember_and_forget():
