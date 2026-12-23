@@ -297,6 +297,11 @@ The file is pinned by a manifest, which is pinned by the worker, which is pinned
 **步骤 / Steps**：确认观察期检查正常 → 备份两台全部文件 → 在副本上修改并核对整条链 → 核对冷库数据 → 暂停相关定时任务后替换 → 重建基线 → 恢复任务并验证导入、备份和 pin → 出错则整体回滚。
 Confirm soak checks are clean → back up all files on both servers → edit a copy and verify the whole chain → verify cold-archive data → pause the related jobs and swap files → regenerate baselines → resume and verify import, backup and pins → roll everything back on any error.
 
+### 10.4 故障通知 / Failure notifications
+
+无需新增：OLD 的 Hermes 任务 `dual-server-watch`（每 15 分钟，发到 Telegram）已覆盖两台服务器的所有失败单元（包括 `hermes-memory-health.service`）、pin 漂移和 NEW 失联；连续 3 次发现才通知，未恢复时每 6 小时提醒，恢复后也会通知。局限：它运行在 OLD 上，OLD 整机或其 Hermes 停止时不会有通知。NEW 没有配置 Telegram。
+Nothing to add: the OLD Hermes job `dual-server-watch` (every 15 minutes, to Telegram) already covers every failed unit on both servers (including `hermes-memory-health.service`), pin drift, and NEW being unreachable. It alerts after 3 consecutive sightings, reminds every 6 hours, and reports recovery. Limitation: it runs on OLD, so nothing is sent if OLD or its Hermes is down. NEW has no Telegram configured.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
