@@ -276,6 +276,27 @@ At the owner's request, the incident follow-up job went from every 15 to every 6
 **为什么没有直接修 / Why it was not fixed right away**：`legacy_cold_actions.py` 被 `CODE-MANIFEST.json` 固定，后者又被 `legacy_maintenance_worker.py` 固定，再往上还有 `legacy_gbrain_safe_maintenance.py`、`weekly_authority_recovery_1740_r1/r2.py`、`legacy_maintenance_client.py`、`lifecycle_runtime_topology.py`、`memory_lifecycle_soak.py` 等，跨 NEW 和 OLD。修改需级联更新并重建 pin 基线（Rule L1），须负责人明确批准。另外，修好代码不会自动释放 4 个旧请求槽：需由负责人批准按原编号结案（先例：`cold-audit.private.json.legacymem_e17beb29….reconciled.json`），保留原失败记录、禁止重放。
 The file is pinned by a manifest, which is pinned by the worker, which is pinned by about ten more files on NEW and OLD. A fix means updating that chain and regenerating the pin baseline (Rule L1), which needs explicit owner approval. Fixing the code also doesn't release the 4 old request slots: the owner must approve closing them by original ID (precedent above), keeping the failure records and with no replay.
 
+### 10.3 冷库修复执行方案（负责人已于 2026-12-23 批准，观察期结束后执行） / Cold-archive repair plan (owner approved 2026-12-23; run after the soak)
+
+**时间 / When**：2026-12-24 19:40 PST 之后。**状态：未开始。** / After 2026-12-24 19:40 PST. **Status: not started.**
+
+**批准范围 / Approved scope**：(1) 更新下列受 pin 保护的文件及基线；(2) 核对数据后结案 4 个旧请求：`17cb7ff5`、`9de8dd1b`、`0d272546`、`15a3c6b9`。保留失败记录，不重放。不推送 GitHub。
+(1) Update the pin-protected files and baselines below; (2) close these 4 old requests after verifying the data. Keep failure records, no replay, no GitHub push.
+
+**需级联的文件（12-23 只读扫描） / Files in the chain (read-only scan, 12-23)**
+- **NEW**（按顺序 / in order）：`legacy_cold_actions.py` → `CODE-MANIFEST.json` → `legacy_maintenance_worker.py` → `weekly_authority_recovery_1740_r1.py`、`weekly_authority_recovery_1740_r2.py`、`legacy_gbrain_safe_maintenance.py` → `weekly_generation_authority_cache_v1.py`、`legacy_gbrain_embedding_catchup.py` → `backup.sh`。
+- **OLD**：`legacy_maintenance_client.py`、`lifecycle_runtime_topology.py`、`weekly_authority_recovery_1740_r2.py`、`weekly_authority_recovery_1740.private.json`、`weekly_generation_authority_cache_v1.py`、`memory_lifecycle_soak.py`、`/etc/hermes/legacy-memory-maintenance-client.private.json`。
+- 两台的 `/etc/hermes/pin-graph-baseline.json`。 / `/etc/hermes/pin-graph-baseline.json` on both.
+
+**注意 / Cautions**
+- `backup.sh` 在链上：漏改会让备份停止。 / `backup.sh` is in the chain: a missed update stops backups.
+- 本次 NEW 扫描没有包含 `~/.hermes/scripts`，而 NEW 的 pin 基线里有该目录的条目；执行前要补扫。 / The NEW scan did not cover `~/.hermes/scripts`, although NEW's baseline has entries there; scan it before starting.
+- `*_1740*` 文件可能记录的是历史事件证据，要先判断是"现行校验"还是"历史记录"，历史记录不改。 / The `*_1740*` files may hold evidence of a past event; first decide whether each hash is a live check or a historical record, and leave historical ones alone.
+- 旧请求保存的请求内容绑定旧 worker 哈希，改完后按原编号查询可能报 `binding_changed`。要先定好结案顺序。 / The saved old requests are bound to the old worker hash, so querying them after the change may return `binding_changed`. Settle the closing order first.
+
+**步骤 / Steps**：确认观察期检查正常 → 备份两台全部文件 → 在副本上修改并核对整条链 → 核对冷库数据 → 暂停相关定时任务后替换 → 重建基线 → 恢复任务并验证导入、备份和 pin → 出错则整体回滚。
+Confirm soak checks are clean → back up all files on both servers → edit a copy and verify the whole chain → verify cold-archive data → pause the related jobs and swap files → regenerate baselines → resume and verify import, backup and pins → roll everything back on any error.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
