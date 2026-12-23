@@ -311,6 +311,21 @@ Nothing to add: the OLD Hermes job `dual-server-watch` (every 15 minutes, to Tel
 | NEW"业务数据镜像过期"（08:24 PST） / NEW "business data mirror stale" | `hermes-business-publish` 快照约需 2 分钟，途中股票副本换代，发布按设计中止（`stock authority changed during snapshot`），5 分钟后才重试，数据超过 900 秒。 / The snapshot takes about 2 min; the stock replica switched generation midway, the publish aborted by design and retried only 5 min later, passing the 900 s limit. | `hermes-business-publish.service.d/10-retry-once.conf`：失败后 30 秒重试一次，第二次失败仍报错。删除该文件并 `daemon-reload` 即回滚。 / Retries once after 30 s; a second failure still fails the unit. Delete the file and `daemon-reload` to roll back. |
 | OLD"资源预警：磁盘占用 64%" / OLD "resource warning: disk 64%" | **与磁盘无关**（预警线为 85% 或剩余 <12 GiB）。48 小时内 4 次告警都是内存压力 `memory_psi_full60` 瞬间 ≥1（1.07–1.58），可用内存均 ≥5.3 GiB。发布任务运行时实测可把该值推过 1。具体机制仍在测量。 / **Not about disk** (warning at 85% or <12 GiB free). All 4 alerts in 48 h were momentary memory pressure ≥1 with ≥5.3 GiB available. A running publish was measured pushing it past 1; the exact mechanism is still being measured. | `server_resource_guard.py` 告警增加"触发原因"，阈值未改（备份在 `.backup-20261223-audit/`）。`hermes-worker-notify` 内存上限 128M→256M（累计撞上限 180 万次），`hermes-business-publish` 512M→1G，均为 `70-memory-cap.conf`。 / The alert now names its trigger; thresholds unchanged. Memory caps raised: notify 128M→256M (it had hit the cap 1.8 million times), publish 512M→1G, both in `70-memory-cap.conf`. |
 
+### 10.6 冷库超时的底层原因与内存压力结论（2026-12-23 09:40 PST） / Cause of the cold-archive timeouts, and the memory-pressure result
+
+**冷库超时 / Cold-archive timeouts**：`cold-control-r2` 是机械硬盘 `/dev/sda1` 的 bind 挂载（`srv-hermes\x2dmemory\x2dlegacy-cold\x2dcontrol\x2dr2.mount`）。每次冷库动作都要对两个 2.07 GB 的 SQLite 库做 SHA-256 和 `quick_check`。用临时副本实测 `quick_check`：固态硬盘无缓存 5.7 秒；机械硬盘无缓存超过 300 秒，预热后仍需 49.7 秒（只有 0.72 GB 留在缓存）。单个动作上限为 900 秒。12-20 的审计、进度、完成通知超时很可能是同一原因（当时未直接观测）。
+`cold-control-r2` is a bind mount from the hard disk. Every cold action hashes and runs `quick_check` on two 2.07 GB SQLite files. Measured on temporary copies: SSD uncached 5.7 s; hard disk uncached over 300 s, and 49.7 s even after warming. The per-action limit is 900 s. The 12-20 timeouts very likely share this cause (not observed directly).
+
+**12-23 实例 / 12-23 example**：`冷库索引刷新` 修复属主后首次定时运行，运行 13 分钟时读速约 1 MB/s；人工顺序读取文件预热后 47 秒内完成，总计 898 秒，退出码 0。 / The first scheduled index refresh after the ownership fix was reading at about 1 MB/s after 13 minutes; it finished within 47 s of a manual sequential read, 898 s in total, exit 0.
+
+**加入 12-24 冷库修复 / Added to the 12-24 cold repair**：把 `sources/` 和 `working/` 放回固态硬盘（`/srv` 有 495 GB 空闲）。先确认 12-18 移到机械硬盘的原因，持有 `.cold-maintenance.lock` 后复制并核对 SHA-256，机械硬盘上的原件保留。12-24 09:10 PST 的索引运行前先预热缓存。
+Move `sources/` and `working/` back to the SSD (495 GB free on `/srv`). First confirm why they were moved to the hard disk around 12-18; hold `.cold-maintenance.lock`, copy, verify SHA-256, and keep the originals on the hard disk. Warm the cache before the 12-24 09:10 PST index run.
+
+**内存压力告警：已根治 / Memory-pressure alerts: fixed**：发布任务处理约 1.9 GB 数据，在 512M 和 1G 上限下缓存反复被挤出，每次多读约 5 GB。`70-memory-cap.conf` 改为 `MemoryMax=3G` 后，3 次运行（1 次为完整发布，77 秒）的整机 `full avg60` 峰值均为 0（此前 1.0–2.0），进程自身只用约 25 MB，其余为可回收缓存；整机可用内存最低 5.3 GiB。10.5 中的 1G 已被取代。
+The publish job handles about 1.9 GB and kept evicting its cache under 512M and 1G, re-reading about 5 GB per run. With `MemoryMax=3G`, host `full avg60` peaked at 0 over 3 runs (previously 1.0–2.0), including one full publish in 77 s. The process itself uses about 25 MB; the rest is reclaimable cache. This replaces the 1G value in 10.5.
+
+**重试修复已在真实故障中验证 / Retry fix proven in a real failure**：08:46:59 PST 再次换代中止，30 秒后重试，08:49:18 发布成功。 / Aborted again at 08:46:59 PST, retried after 30 s, published at 08:49:18.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
