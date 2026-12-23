@@ -4,6 +4,8 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+import urllib.request
+import re
 import os
 import sys
 import time
@@ -73,43 +75,81 @@ def build_queries(mode: str = "full") -> list[str]:
 
 def run_recall_checks(mode: str = "full") -> list[dict]:
     rows = []
+    last_error = None
     for query in build_queries(mode):
-        started = time.perf_counter()
-        l2_started = time.perf_counter()
-        l2 = injector.get_l2(query, top=5)
-        l2_elapsed = round(time.perf_counter() - l2_started, 3)
-        if mode == "fast":
-            l3, live_used, live_count = [], False, 0
-            l3_elapsed = 0.0
-        else:
-            l3_started = time.perf_counter()
-            l3, live_used, live_count = injector.get_l3(query, top=5)
-            l3_elapsed = round(time.perf_counter() - l3_started, 3)
-        fusion_started = time.perf_counter()
-        fused = injector.rrf_fuse([l2, l3], query)
-        fusion_elapsed = round(time.perf_counter() - fusion_started, 3)
-        knowledge_rows = [item for item in fused if _fused_item_counts_as_knowledge(query, item)]
-        rows.append(
-            {
-                "query": query,
-                "intent": injector.classify_query_intent(query),
-                "l2_count": len(l2),
-                "l3_count": len(l3),
-                "live_hindsight_used": bool(live_used),
-                "live_hindsight_results": int(live_count),
-                "knowledge_hit": bool(knowledge_rows),
-                "knowledge_top_title": knowledge_rows[0]["data"].get("title") if knowledge_rows else None,
-                "top_titles": [item["data"].get("title") for item in fused[:3]],
-                "top_sources": [item.get("sources") for item in fused[:3]],
-                "timings": {
-                    "l2_s": l2_elapsed,
-                    "l3_s": l3_elapsed,
-                    "fusion_s": fusion_elapsed,
-                    "total_s": round(time.perf_counter() - started, 3),
-                },
-            }
-        )
+        try:
+            rows.append(_run_recall_check(query, mode))
+        except TypeError:
+            raise
+        except Exception as exc:
+            if classify_recall_exception(exc).get("status") == "blocked":
+                raise
+            # One query failing must not discard the others; it still fails acceptance.
+            last_error = exc
+            rows.append(_failed_recall_row(query, exc))
+    if last_error is not None and all(row.get("error_type") for row in rows):
+        raise last_error
     return rows
+
+
+def classify_recall_exception(exc: Exception) -> dict:
+    # Match only the client's validated pre-native block, never arbitrary text.
+    if type(exc) is RuntimeError and exc.args == ("governance_readonly_current_writer_blocked",):
+        return {"status": "blocked", "reason": "lock_busy", "error_type": "RuntimeError"}
+    return {"status": "unavailable", "error_type": type(exc).__name__}
+
+
+def _failed_recall_row(query: str, exc: Exception) -> dict:
+    # Only fixed error codes are reported; free text may contain private content.
+    code = str(exc)
+    return {
+        "query": query,
+        "error_type": type(exc).__name__,
+        "error_code": code if re.fullmatch(r"[a-z0-9_]{1,120}", code) else None,
+        "l2_count": 0,
+        "l3_count": 0,
+        "live_hindsight_used": False,
+        "live_hindsight_results": 0,
+        "knowledge_hit": False,
+        "top_titles": [],
+        "top_sources": [],
+    }
+
+
+def _run_recall_check(query: str, mode: str) -> dict:
+    started = time.perf_counter()
+    l2_started = time.perf_counter()
+    l2 = injector.get_l2(query, top=5)
+    l2_elapsed = round(time.perf_counter() - l2_started, 3)
+    if mode == "fast":
+        l3, live_used, live_count = [], False, 0
+        l3_elapsed = 0.0
+    else:
+        l3_started = time.perf_counter()
+        l3, live_used, live_count = injector.get_l3(query, top=5)
+        l3_elapsed = round(time.perf_counter() - l3_started, 3)
+    fusion_started = time.perf_counter()
+    fused = injector.rrf_fuse([l2, l3], query)
+    fusion_elapsed = round(time.perf_counter() - fusion_started, 3)
+    knowledge_rows = [item for item in fused if _fused_item_counts_as_knowledge(query, item)]
+    return {
+        "query": query,
+        "intent": injector.classify_query_intent(query),
+        "l2_count": len(l2),
+        "l3_count": len(l3),
+        "live_hindsight_used": bool(live_used),
+        "live_hindsight_results": int(live_count),
+        "knowledge_hit": bool(knowledge_rows),
+        "knowledge_top_title": knowledge_rows[0]["data"].get("title") if knowledge_rows else None,
+        "top_titles": [item["data"].get("title") for item in fused[:3]],
+        "top_sources": [item.get("sources") for item in fused[:3]],
+        "timings": {
+            "l2_s": l2_elapsed,
+            "l3_s": l3_elapsed,
+            "fusion_s": fusion_elapsed,
+            "total_s": round(time.perf_counter() - started, 3),
+        },
+    }
 
 
 def _flatten_top_sources(row: dict) -> list[str]:
@@ -149,6 +189,13 @@ def _row_counts_as_knowledge(row: dict) -> bool:
     return (row.get("query") or "").lower() == "agent memory architecture" and _knowledge_like_text(text)
 
 
+def _hindsight_get(path: str, timeout: int = 10) -> dict:
+    url = f"{injector.HINDSIGHT_BASE_URL}/v1/default/banks/{injector.HINDSIGHT_BANK}{path}"
+    request = urllib.request.Request(url, headers=injector.hindsight_headers())
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.load(response)
+
+
 def _recent_failed_operations(hours: int = 6) -> int | None:
     """查询最近 hours 小时内新增的 failed operations。
 
@@ -157,7 +204,12 @@ def _recent_failed_operations(hours: int = 6) -> int | None:
     返回 None 表示无法查询（保守：按未知处理，不阻断判定）。
     """
     try:
-        ops = guardian.hs("GET", "/operations?status=failed&limit=50", timeout=10)
+        path = "/operations?status=failed&limit=50"
+        # The deployed Guardian may be a dispatch CLI without the in-process hs() client.
+        if callable(getattr(guardian, "hs", None)):
+            ops = guardian.hs("GET", path, timeout=10)
+        else:
+            ops = _hindsight_get(path)
         if not isinstance(ops, dict) or not ops.get("operations"):
             return 0
         cutoff = time.time() - hours * 3600
@@ -200,6 +252,9 @@ def evaluate_payload(payload: dict, mode: str = "full") -> tuple[bool, list[str]
 
     for row in recalls:
         query = row.get("query") or "<unknown>"
+        if row.get("error_type"):
+            errors.append(f"{query}: recall check failed ({row.get('error_code') or row['error_type']})")
+            continue
         if query in OPTIONAL_SAMPLE_QUERIES:
             continue
         if int(row.get("l2_count") or 0) <= 0 and int(row.get("l3_count") or 0) <= 0:

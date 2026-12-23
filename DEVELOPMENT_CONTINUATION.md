@@ -334,6 +334,20 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 
 **未查明 / Unknown**：删除者和时间。已排除 `cache-cleaner.py`（只清理 `~/knowledge/cache`）。`~/.hermes/cache/cold-recovery-r3` 也曾缺失（见 10.5）；不要把长期需要的文件放在 `cache/` 下。 / What deleted it and when. `cache-cleaner.py` is ruled out. `cold-recovery-r3` had also gone missing; do not keep long-lived files under `cache/`.
 
+### 10.8 记忆日报“无数据”与治理索引停更（2026-12-23 11:00 PST） / "No data" memory report, and the stale governance index
+
+**已修复 / Fixed**：`sidecar_acceptance_check.py`（仓库与 OLD 已部署版本同样修改；OLD 新 SHA-256 `bb9a3aec2aa9d0e8…`，备份 `~/.hermes/scripts/.backup-20261223-audit/sidecar_acceptance_check.py.pre-isolation`）。
+1. 10 个召回问题中有 2 个报错时，整组结果被丢弃，日报至少从 12-18 起显示 NODATA。现在逐题隔离，单题失败仍判不通过。 / Two failing recall questions out of 10 discarded the whole set, so the report showed NODATA since at least 12-18. Questions are now isolated; one failure still fails acceptance.
+2. OLD 的 Guardian 没有 `hs()`，“近 6 小时新增失败”永远无法核实。现在直接只读查询 Hindsight（当前 0 条新增）。 / OLD's Guardian has no `hs()`, so recent failures could never be verified. It now queries Hindsight directly, read-only (currently 0 new).
+
+实测日报：60/100 DEGRADED，召回检查 10 题，8 题正常。 / Report now: 60/100 DEGRADED, 10 recall checks, 8 working.
+
+**待批准 A / Needs approval A**：`recent sessions`（hubs，`legacymem_006c1238…`，10-15 起 failed/2）和 `朋友关系`（objects，`legacymem_1f847b8b…`，NEW 查无此请求）仍被旧请求挡住。 / Both questions are still blocked by old governance requests.
+
+**待批准 B / Needs approval B**：治理索引 `rebuild_index` 最后成功于 12-02 14:07 PST。`state.db` 之后被替换（inode 538956 → 4388210；消息 405,272 → 449,503），受 pin 保护的 `legacy_governance_client.py` 的 `natural_rebuild_folder` 要求 inode 不变，因此持续报 `governance_natural_current_source_not_new`。需在受控变更中加入“文件已替换且数据只增不减”的重新基线步骤。替换时间和操作者未查明。 / The index last rebuilt on 12-02 14:07 PST. `state.db` was later replaced, and the pinned client requires an unchanged inode. It needs a controlled re-baseline for "file replaced, data only grew". Who replaced it and when is unknown.
+
+**已排除 / Ruled out**：12-19 之后 Hindsight 无新文档，是因为没有真人 Telegram 对话（仅系统通知），且 cron 会话默认不留存；未发现写入故障，但也未做真实写入验证。 / No new Hindsight documents since 12-19 because there were no human Telegram chats, and cron sessions are not retained by default. No write fault found; a real write was not tested.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
