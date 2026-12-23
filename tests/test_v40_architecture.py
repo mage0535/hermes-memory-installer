@@ -202,7 +202,12 @@ def test_v41_streamable_http_mcp_bearer_auth():
         t = threading.Thread(target=mcp_server.serve_http, args=("127.0.0.1", port, token), daemon=True)
         t.start()
         import time
-        time.sleep(0.15)
+        for _ in range(100):  # wait until the server accepts connections
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.05)
         try:
             body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {}}).encode("utf-8")
             # Missing token -> 401
