@@ -1,10 +1,14 @@
-# Memory Sidecar 架构说明 v3.5.2
+# Memory Sidecar 架构说明 v3.7.0
+
+v3.7.0 新增零依赖原生 **stdio MCP Server**（`scripts/memory_sidecar_mcp.py`）、**CJK 2-gram FTS5** 中英边界切分（`scripts/cjk_fts.py`）以及 **OpenMausBot 多机器人只读增量同步**（`scripts/openmausbot_memory_sync.py`，含 O(1) stat 快路径、孤儿块回收与三重安全门禁）。
+
+记忆质量层包含 `memory_eval`、增量 `governance` 策略元数据、默认 dry-run 的 `gbrain_edges`，以及默认关闭的时态/中期记忆扩展契约。全程不修改智能体或底层记忆服务内核。
 
 记忆质量层由 `memory_eval`、增量式 `governance` 元数据、默认 dry-run 的 `gbrain_edges`，以及默认关闭的时间真值/MTM 扩展契约组成，不修改智能体或记忆服务。
 
 Memory Sidecar v3.5.2 是项目的公开可发布版。它部署在智能体旁边，读取智能体的数据目录，在不修改智能体核心代码的前提下增强记忆和召回能力。
 
-发布页： https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.2
+发布页： https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.7.0
 
 ## 架构目标
 

@@ -1,12 +1,12 @@
 <div align="center">
 
-# Memory Sidecar v3.5.2
+# Memory Sidecar v3.7.0
 
-v3.5.2 新增公开合成/生产私有双注册表、五项记忆质量指标、独立治理政策元数据，以及默认 dry-run 的 gbrain 补边规划。
+v3.7.0 新增零依赖原生 **stdio MCP Server**（`memory_sidecar_mcp.py`）、**CJK 2-gram FTS5** 中英边界分词（`cjk_fts.py`）、支持 O(1) stat 快路径与孤儿块回收的 **OpenMausBot 多机器人只读增量同步**（`openmausbot_memory_sync.py`）、基于 **Hindsight 1.4+** 与 **gbrain 0.60+** 的并发跨层 RRF 融合召回，以及标准 `pyproject.toml` 打包配置。
 
-**面向 Hermes、Claude Code、Codex、Cursor 等智能体的可发布外挂记忆体。**
+**面向 Hermes、OpenMausBot、Claude Code、Codex、Cursor 等智能体的可发布外挂记忆体。**
 
-[![Version](https://img.shields.io/badge/version-3.5.2-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.2)
+[![Version](https://img.shields.io/badge/version-3.7.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.7.0)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -69,9 +69,41 @@ Memory Sidecar 的目标是把记忆能力从智能体主进程中解耦出来�
 适配目标包括：
 
 - Hermes Agent
+- OpenMausBot（多机器人 Markdown 工作区 + `mcpServers` 原生接入）
 - Claude Code
 - Codex / Codex 风格本地智能体
 - Cursor 风格共享数据目录
+
+## 原生 MCP Server（即插即用）
+
+`scripts/memory_sidecar_mcp.py` 是零外部依赖的 JSON-RPC 2.0 stdio MCP 服务，提供 5 个统一记忆工具：
+
+- `memory_recall(query, scope, bot_id?, budget, limit)`：并发融合召回 Hindsight 1.4+（结合 `scores`/`proof_count`）、CJK 2-gram FTS5 与内存倒排 KMM 笔记，自动跨层 RRF 去重融合
+- `memory_remember(fact, source, bot_id?, tags?)`：经密钥安全门禁校验后写入共享温层（确定性 SHA-256 幂等 ID）
+- `memory_entity(name)`：联合 gbrain 0.60+、Hindsight 与本地 FTS5 返回结构化实体卡片
+- `memory_forget(memory_id, reason)`：可审计软遗忘（tombstone 过滤）
+- `memory_health()`：并发探测 Hindsight、gbrain、Embedding 服务与同步新鲜度
+
+在任意支持 MCP 的客户端（OpenMausBot / Claude Code / Cursor / Hermes）配置中直接挂载：
+
+```json
+{
+  "mcpServers": {
+    "memory-sidecar": {
+      "command": "python3",
+      "args": ["/path/to/hermes-memory-installer/scripts/memory_sidecar_mcp.py"]
+    }
+  }
+}
+```
+
+## OpenMausBot 多机器人增量同步
+
+`scripts/openmausbot_memory_sync.py` 以只读方式扫描各机器人 `workspaces/<uuid>/memory/` 专题笔记与按日日志：
+
+- O(1) `(mtime_ns, size)` stat 快路径跳过未修改文件，文件删改时自动回收孤儿块
+- 三重安全门禁：高敏文件名黑名单、段落级密钥正则拦截、`<!-- memory-sidecar-recall -->` 防回声循环去重
+- 自动冷温分层（专题笔记与 3 天内日志进共享 Hindsight 温层 + CJK FTS5；超过 3 天历史日志归入冷层）
 
 ## 快速安装
 
@@ -263,6 +295,19 @@ python3 "$AGENT_HOME/scripts/sidecar_acceptance_check.py"
 ```
 
 ## 更新记录
+
+### v3.7.0 (2026-12-22)
+
+- **性能优化**：KMM 笔记内存 CJK 倒排索引提速 **28.5x**，`openmausbot_memory_sync.py` 引入 O(1) stat 快路径，SQLite 只读连接缓存，`memory_recall` / `memory_health` 升级为 `ThreadPoolExecutor` 并发扇出。
+- **可靠性与安全**：新增文件缩减/删除时的孤儿块自动回收、SQLite `DELETE` 模式适配跨用户只读、FTS5 控制字符防护、跨层 RRF 内容指纹去重、`memory_remember` 确定性 SHA-256 ID 与段落级密钥拦截。
+- **打包与精简**：新增 `pyproject.toml`，移除 2 个零引用遗留脚本（净减 `456` 行）。
+
+### v3.6.0 (2026-12-22)
+
+- 新增零依赖 **CJK 2-gram FTS5** 分词（`scripts/cjk_fts.py`）与中英边界切分，并接入 `memory_governance_rebuild.py`。
+- 新增原生 stdio **MCP Server**（`scripts/memory_sidecar_mcp.py`），提供 5 个统一记忆工具并利用 Hindsight 1.4+ `scores`/`proof_count`。
+- 新增 **OpenMausBot** 只读增量同步器（`scripts/openmausbot_memory_sync.py`）与三重安全门禁。
+- 新增 `.gitattributes` 统一 LF 行尾，升级 CI 矩阵至 Python `3.10` / `3.12` + `memory_eval`。
 
 ### v3.5.2 (2026-12-22)
 

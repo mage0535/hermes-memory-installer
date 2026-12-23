@@ -1,4 +1,6 @@
-# Memory Sidecar Architecture v3.5.2
+# Memory Sidecar Architecture v3.7.0
+
+v3.7.0 adds a zero-dependency **native stdio MCP server** (`scripts/memory_sidecar_mcp.py`), **CJK 2-gram FTS5** tokenization with CJK↔ASCII boundary splitting (`scripts/cjk_fts.py`), and read-only incremental **OpenMausBot multi-bot workspace sync** (`scripts/openmausbot_memory_sync.py`) with O(1) stat fast-path, orphan chunk GC, and 3-layer secret/echo guardrails.
 
 The memory quality layer consists of `memory_eval`, additive `governance` metadata, dry-run-first `gbrain_edges`, and disabled-by-default temporal/MTM extension contracts. It does not patch the agent or memory services.
 
@@ -12,7 +14,7 @@ Temporal retrieval and MTM consolidation are implemented behind explicit flags. 
 
 Memory Sidecar v3.5.2 is the public, agent-agnostic release of the project. It is designed to sit beside an agent, read its durable data directory, and improve recall without patching the agent itself.
 
-Release page: https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.5.2
+Release page: https://github.com/mage0535/hermes-memory-installer/releases/tag/v3.7.0
 
 ## Architecture Goals
 
