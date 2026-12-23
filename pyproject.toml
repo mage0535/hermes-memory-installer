@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hermes-memory-sidecar"
-version = "4.1.0"
+version = "4.0.0"
 description = "Dual-mode (Lite zero-infra SQLite + Pro PG18/Hindsight/GBrain) agent-agnostic memory sidecar with native MCP, CJK FTS5, procedural memory, and sleep-time consolidation."
 readme = "README.md"
 license = {text = "MIT"}

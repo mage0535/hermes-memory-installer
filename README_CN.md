@@ -1,6 +1,6 @@
 <div align="center">
 
-# Memory Sidecar v4.1.0
+# Memory Sidecar v4.0.0
 
 v4.0.0 正式推出 **双模架构（`hermes_memory/` 标准 Python 包）**：
 - **Lite 零依赖极简模式（30 秒开箱）**：单文件 SQLite + **CJK 2-gram FTS5** + **双时态知识更新（`valid_from` / `valid_to` / `superseded_by`）** + **程序性技能记忆（`memory_procedure`）** + **睡眠期离线整合（Sleep-Time Compute）** + **stdio / Streamable HTTP 双协议 MCP Server**，无需 PostgreSQL 或 Docker。
@@ -8,7 +8,7 @@ v4.0.0 正式推出 **双模架构（`hermes_memory/` 标准 Python 包）**：
 
 **面向 Hermes、OpenMausBot、OpenClaw、Claude Code、Codex、Cursor 的可发布外挂记忆体。**
 
-[![Version](https://img.shields.io/badge/version-4.1.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.1.0)
+[![Version](https://img.shields.io/badge/version-4.0.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.0.0)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -323,19 +323,18 @@ python3 "$AGENT_HOME/scripts/sidecar_acceptance_check.py"
 
 ## 更新记录
 
-### v4.1.0 (2026-12-22)
-
-- **LLM 睡眠期夜间提炼（`--llm-extract`）**：支持调用任意 OpenAI 兼容端点，将近期多机器人日志离线提炼为双时态事实与程序性打法，全程经密钥门禁拦截。
-- **可选 `sqlite-vec` 混合向量检索**：`LiteMemoryStore` 自动探测 `sqlite-vec` 与 `MEMORY_LITE_EMBEDDING_URL`，将语义向量相似度与 CJK 2-gram FTS5 做 RRF 融合（无依赖时零报错降级）。
-- **跨机 Streamable HTTP MCP 与 stdio 桥接器**：加固 `POST /mcp` 常量时间 Bearer Token 鉴权并新增 `hermes_memory.mcp_http_proxy`，支持跨机（OLD Hermes / 本地 Claude Code / Cursor）安全直连主记忆大脑。
-
-### v4.0.0 (2026-12-22)
+### v4.0.0（开发中，2026-12-22 起）
 
 - **双模 `hermes_memory/` 标准包**：同时提供 **Lite 零依赖单文件版**（SQLite + CJK FTS5 + 双时态 + 程序性记忆）与 **Pro 生产集群版**（PG18 + Hindsight 1.4+ + GBrain 0.60+ + KMM）。
 - **6 工具双传输 MCP Server（`hermes_memory.mcp_server`）**：支持 stdio 与 Streamable HTTP（`--http --port --token`），新增 `memory_procedure` 沉淀可复用排障/运营打法。
 - **睡眠期计算（`hermes_memory.sleep_consolidator`）**：夜间离线去重、冲突覆写与过期低价值条目巡检。
 - **统一工作区连接器（`hermes_memory.connectors`）**：一套只读采集逻辑同时兼容 OpenMausBot、OpenClaw、Claude Code 与 Hermes。
 - **权威基准套件（`hermes_memory.eval_bench`）**：内置 LongMemEval-Lite 中英双语评测（含拒答率）并纳入 GitHub Actions CI。
+- **LLM 睡眠期夜间提炼（`--llm-extract`）**：支持调用任意 OpenAI 兼容端点，将近期多机器人日志离线提炼为双时态事实与程序性打法，全程经密钥门禁拦截。
+- **可选 `sqlite-vec` 混合向量检索**：`LiteMemoryStore` 自动探测 `sqlite-vec` 与 `MEMORY_LITE_EMBEDDING_URL`，将语义向量相似度与 CJK 2-gram FTS5 做 RRF 融合（无依赖时零报错降级）。
+- **跨机 Streamable HTTP MCP 与 stdio 桥接器**：加固 `POST /mcp` 常量时间 Bearer Token 鉴权并新增 `hermes_memory.mcp_http_proxy`，支持跨机（OLD Hermes / 本地 Claude Code / Cursor）安全直连主记忆大脑。
+- **接手审计修复（2026-12-23）**：健康检查如实反映 Hindsight 状态；工具异常返回 `isError` 而非中断会话；正确读取 Hindsight 1.4 重排分数；跨层同一分片融合去重；`memory_forget` 与同步裁剪同时删除 Hindsight 副本；同步推送失败自动重试；兼容 `KMM_NOTES_ROOT`；夜间蒸馏不能再覆盖人工事实。
+- **Hermes + OpenMausBot 组合部署（`hermes-memory-deploy`）**：两个 agent 共用一个启动器和记忆库，支持预览、冲突拒绝与回滚。
 
 ### v3.7.0 (2026-12-22)
 

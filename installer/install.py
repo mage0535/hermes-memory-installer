@@ -31,7 +31,7 @@ from urllib.request import urlopen
 
 import yaml
 
-VERSION = "4.1.0"
+VERSION = "4.0.0"
 DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 SIDECAR_DIRNAME = "memory-sidecar"
 MEMORY_QUALITY_BEGIN = "# BEGIN hermes-memory-quality"

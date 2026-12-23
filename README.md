@@ -1,6 +1,6 @@
 <div align="center">
 
-# Memory Sidecar v4.1.0
+# Memory Sidecar v4.0.0
 
 v4.0.0 introduces a **Dual-Mode Architecture** (`hermes_memory/` Python package):
 - **Lite Mode (Zero-Infra, 30-second setup):** Single-file SQLite + **CJK 2-gram FTS5** + **bi-temporal knowledge updates (`valid_from` / `valid_to` / `superseded_by`)** + **Procedural/Skill Memory (`memory_procedure`)** + **Sleep-Time Consolidation** + **stdio & Streamable HTTP MCP Server** — zero PostgreSQL or Docker required.
@@ -8,7 +8,7 @@ v4.0.0 introduces a **Dual-Mode Architecture** (`hermes_memory/` Python package)
 
 **A publishable, agent-agnostic memory sidecar for Hermes, OpenMausBot, OpenClaw, Claude Code, Codex, and Cursor.**
 
-[![Version](https://img.shields.io/badge/version-4.1.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.1.0)
+[![Version](https://img.shields.io/badge/version-4.0.0-blue?style=flat-square)](https://github.com/mage0535/hermes-memory-installer/releases/tag/v4.0.0)
 [![Stars](https://img.shields.io/github/stars/mage0535/hermes-memory-installer?style=flat-square&logo=github&label=stars)](https://github.com/mage0535/hermes-memory-installer/stargazers)
 [![Python](https://img.shields.io/badge/python-3.9+-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -382,19 +382,18 @@ Run locally anytime with `python3 -m hermes_memory.eval_bench`:
 
 ## Changelog
 
-### v4.1.0 (2026-12-22)
-
-- **LLM Sleep-Time Distillation (`--llm-extract`):** nightly consolidator distills recent workspace logs into bi-temporal facts & procedural playbooks via any OpenAI-compatible LLM endpoint with secret-guardrail filtering
-- **Optional `sqlite-vec` Hybrid Search:** `LiteMemoryStore` auto-detects `sqlite-vec` + `MEMORY_LITE_EMBEDDING_URL` to fuse vector cosine similarity with CJK 2-gram FTS5 via RRF (falls back cleanly when absent)
-- **Cross-Host Streamable HTTP MCP & Stdio Bridge:** hardened `POST /mcp` constant-time Bearer token auth + `hermes_memory.mcp_http_proxy` (`hermes-memory-mcp-proxy`) so remote agents (e.g. OLD Hermes, laptop Claude Code/Cursor) connect seamlessly over private networks
-
-### v4.0.0 (2026-12-22)
+### v4.0.0 (in development / 开发中, started 2026-12-22)
 
 - **Dual-Mode `hermes_memory/` Package:** **Lite Mode** (zero-infra single-file SQLite + CJK FTS5 + bi-temporal `fact_key` supersession + procedural memory) + **Pro Mode** (PG18 + Hindsight 1.4+ + GBrain 0.60+ + KMM)
 - **6-Tool Dual-Transport MCP Server (`hermes_memory.mcp_server`):** stdio + Streamable HTTP (`--http --port --token`), adding `memory_procedure` for verified operational playbooks with outcome reinforcement
 - **Sleep-Time Compute (`hermes_memory.sleep_consolidator`):** offline nightly deduplication, supersession, and stale-entry auditing
 - **Unified Workspace Connectors (`hermes_memory.connectors`):** auto-discovers OpenMausBot, OpenClaw, Claude Code, and Hermes Markdown workspaces with 3-layer secret/echo guardrails
 - **LongMemEval-Lite Bilingual Benchmark (`hermes_memory.eval_bench`):** reproducible CI benchmark covering episodic recall, knowledge updates, procedural recall, and abstention
+- **LLM Sleep-Time Distillation (`--llm-extract`):** nightly consolidator distills recent workspace logs into bi-temporal facts & procedural playbooks via any OpenAI-compatible LLM endpoint with secret-guardrail filtering
+- **Optional `sqlite-vec` Hybrid Search:** `LiteMemoryStore` auto-detects `sqlite-vec` + `MEMORY_LITE_EMBEDDING_URL` to fuse vector cosine similarity with CJK 2-gram FTS5 via RRF (falls back cleanly when absent)
+- **Cross-Host Streamable HTTP MCP & Stdio Bridge:** hardened `POST /mcp` constant-time Bearer token auth + `hermes_memory.mcp_http_proxy` (`hermes-memory-mcp-proxy`) so remote agents (e.g. OLD Hermes, laptop Claude Code/Cursor) connect seamlessly over private networks
+- **Takeover audit fixes (2026-12-23):** honest health (`ok` follows Hindsight), tool errors return `isError` instead of crashing the session, Hindsight 1.4 reranker scores read correctly, same chunk fused across layers, `memory_forget` and sync pruning also delete the Hindsight copy, failed sync pushes retry, `KMM_NOTES_ROOT` alias, sleep distillation can no longer supersede human facts
+- **Combined Hermes + OpenMausBot deploy (`hermes-memory-deploy`):** one shared launcher and memory store for both agents, dry-run, conflict refusal, rollback
 
 ### v3.7.0 (2026-12-22)
 
