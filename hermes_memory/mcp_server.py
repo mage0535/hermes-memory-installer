@@ -17,6 +17,7 @@ import hmac
 import json
 import math
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -119,7 +120,9 @@ def _hindsight_recall(query: str, budget: str = "low", max_tokens: int = 1024) -
         if not isinstance(item, dict) or not (text := str(item.get("text") or "").strip()):
             continue
         scores = item.get("scores") if isinstance(item.get("scores"), dict) else {}
-        raw = float(scores.get("combined") or scores.get("rerank") or scores.get("score") or 0.0)
+        # Hindsight >=1.4 reports {"final", "reranker"}; <=0.9 used {"combined", "rerank", "score"}.
+        # Prefer the 0..1 reranker score so the boost stays bounded.
+        raw = float(scores.get("reranker") or scores.get("rerank") or scores.get("combined") or scores.get("score") or 0.0)
         proofs = int(item.get("proof_count") or 0)
         boost = 1.0 + min(0.35, raw * 0.25) + min(0.25, math.log1p(max(0, proofs)) * 0.1)
         out.append({
@@ -205,12 +208,22 @@ def _kmm_notes_recall(query: str, *, limit: int = 4) -> list[dict[str, Any]]:
     ]
 
 
+_SOURCE_HEADER_RE = re.compile(r"^\[[^\]\n]{1,120}\]\n")
+
+
+def _fingerprint(text: str) -> str:
+    # The sync pushes "[bot / file]\n<chunk>" to Hindsight while FTS stores "<chunk>";
+    # strip that header so the same chunk from both layers is fused, not shown twice.
+    body = _SOURCE_HEADER_RE.sub("", text or "", count=1)
+    return hashlib.sha256(" ".join(body.split())[:240].encode("utf-8")).hexdigest()[:16]
+
+
 def _fuse_candidates(candidates: list[dict[str, Any]], tombstones: set[str], limit: int) -> list[dict[str, Any]]:
     fused: dict[str, dict[str, Any]] = {}
     for item in candidates:
         if item.get("id") in tombstones:
             continue
-        fp = hashlib.sha256(item.get("text", "")[:240].strip().encode("utf-8")).hexdigest()[:16]
+        fp = _fingerprint(item.get("text", ""))
         if fp in fused:
             fused[fp]["score"] = round(float(fused[fp]["score"]) + float(item.get("score") or 0.0), 6)
             fused[fp].setdefault("also_in", []).append(item.get("layer", ""))

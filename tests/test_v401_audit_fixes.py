@@ -136,3 +136,18 @@ def test_sleep_distill_cannot_supersede_human_fact(tmp_path, monkeypatch):
     assert any(r["id"] == human["memory_id"] for r in active), "human fact must stay active"
     procs = store.recall("deploy", kind="procedure", limit=5)
     assert procs and procs[0]["success_count"] == 0, "LLM must not self-reinforce procedures"
+
+
+def test_hindsight_14_scores_are_read(pro_server, monkeypatch):
+    payload = {"results": [{"id": "h1", "text": "[Magic / a.md]\nshared fact", "scores": {"final": 1.09, "reranker": 0.998}}]}
+    monkeypatch.setattr(pro_server, "_http_json", lambda url, payload_=None, timeout=8: (True, payload))
+    hs = pro_server._hindsight_recall("q")
+    fts_top = round((1.0 / 61.0) * 1.15, 6)  # best possible OpenMausBot warm FTS score
+    assert hs[0]["score"] > fts_top, "Hindsight top hit must not be outranked by FTS rank-1 by construction"
+
+
+def test_same_chunk_from_two_layers_is_fused():
+    a = {"id": "omb:1", "layer": "warm:openmausbot_fts", "text": "shared   fact body", "score": 0.01}
+    b = {"id": "h1", "layer": "warm:hindsight", "text": "[Magic / a.md]\nshared fact body", "score": 0.02}
+    fused = mcp_server._fuse_candidates([a, b], set(), 5)
+    assert len(fused) == 1 and fused[0]["also_in"]
