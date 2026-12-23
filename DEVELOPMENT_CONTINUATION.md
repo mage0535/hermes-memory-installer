@@ -348,6 +348,18 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 
 **已排除 / Ruled out**：12-19 之后 Hindsight 无新文档，是因为没有真人 Telegram 对话（仅系统通知），且 cron 会话默认不留存；未发现写入故障，但也未做真实写入验证。 / No new Hindsight documents since 12-19 because there were no human Telegram chats, and cron sessions are not retained by default. No write fault found; a real write was not tested.
 
+### 10.9 OLD “采集字段不完整：failed” 告警（2026-12-23 14:35 PST） / OLD "incomplete health field: failed" alert
+
+**原因 / Cause**：`systemd-networkd-wait-online.service` 曾失败（最后一次观察到失败为 11-28 13:45 UTC）。它现在是 inactive，不再算失败，但 `dual_server_watch.py` 要求看到之后的一次成功运行才确认恢复，因此每 6 小时提醒一次。 / The unit had failed (last seen failed 11-28 13:45 UTC). It is now inactive, not failed, but the watcher needs a later successful run as proof of recovery, so it reminds every 6 hours.
+
+**现在运行仍会失败 / It would still fail today**：`ens17` 可正常通网（routable / online），但 networkd 一直显示 `configuring`；该服务的两条实际命令各测 10 秒均超时，返回 1。卡在哪一步未确认（IPv6 网关是待查线索）。 / `ens17` works, but networkd keeps it in `configuring`, and both of the unit's real commands timed out with exit 1. The stuck step is not confirmed; the IPv6 gateway is a lead to check.
+
+**影响 / Impact**：当前网络无影响；11-14 该服务等待 2 分钟后失败，重启时可能重现同样延迟。 / None on the running network; on 11-14 the unit waited 2 minutes before failing, so a reboot may see the same delay.
+
+**未改动 / Not changed**：修复需改网络配置或执行 `networkctl reconfigure`，可能中断 OLD 的远程访问，应在有云控制台可用的维护窗口进行。未修改监控规则，也未清除告警记录。 / The fix touches network configuration and could cut remote access to OLD; do it in a maintenance window with the provider console available. The watcher rule and its alert record were left alone.
+
+**10.8 验证 / 10.8 verified**：日报 14:00 PST 首次定时运行显示 60/100 DEGRADED，召回检查 10 题。 / The first scheduled report after the fix ran at 14:00 PST and showed 60/100 DEGRADED with 10 recall checks.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
