@@ -2,7 +2,7 @@ from installer.install import VERSION, deploy_memory_quality_modules, memory_qua
 
 
 def test_memory_quality_release_and_feature_defaults(tmp_path):
-    assert VERSION == "3.5.2"
+    assert VERSION.count(".") == 2
     block = memory_quality_cron(tmp_path)
     assert "TEMPORAL_TRUTH_ENABLED=false" in block
     assert "MTM_ENABLED=false" in block

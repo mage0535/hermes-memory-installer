@@ -151,7 +151,10 @@ def run_sleep_consolidation(
                         report["llm_blocked_secret"] += 1
                         continue
                     if not dry_run:
-                        store.remember(content, kind="fact", source="sleep_consolidator", fact_key=fkey, tags=["sleep:distilled"])
+                        # Namespace LLM-chosen keys so a distilled fact can never supersede a fact
+                        # written by a person/agent under the same key (memory-poisoning guard).
+                        store.remember(content, kind="fact", source="sleep_consolidator",
+                                       fact_key=f"sleep:{fkey}" if fkey else "", tags=["sleep:distilled", "unverified"])
                     report["llm_facts_extracted"] += 1
                 for proc in (parsed.get("procedures") or [])[:15]:
                     if not isinstance(proc, dict):
@@ -163,17 +166,17 @@ def run_sleep_consolidation(
                     if contains_secret(steps):
                         report["llm_blocked_secret"] += 1
                         continue
-                    outcome = str(proc.get("outcome") or "success").strip().lower()
                     if not dry_run:
+                        # No success/failure credit from the LLM's own claim: re-extracting the same
+                        # procedure nightly must not inflate its ranking. Outcomes come from agents
+                        # via memory_procedure(save, outcome=...).
                         store.remember(
                             steps,
                             kind="procedure",
                             source="sleep_consolidator",
-                            fact_key=f"proc:{title.lower()}",
+                            fact_key=f"sleep:proc:{title.lower()}",
                             title=title,
-                            tags=["sleep:procedure"],
-                            success_delta=1 if outcome == "success" else 0,
-                            failure_delta=1 if outcome == "failure" else 0,
+                            tags=["sleep:procedure", "unverified"],
                         )
                     report["llm_procedures_extracted"] += 1
 

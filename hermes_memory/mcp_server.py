@@ -30,7 +30,7 @@ from urllib.request import Request, urlopen
 
 from . import __version__
 from .cjk import build_cjk_fts_match, expand_cjk_query_terms, separate_cjk_ascii
-from .connectors import contains_secret, retain_to_hindsight
+from .connectors import contains_secret, delete_hindsight_document, retain_to_hindsight
 from .lite_store import LiteMemoryStore
 
 SERVER_NAME = "memory-sidecar-mcp"
@@ -45,7 +45,8 @@ HINDSIGHT_TOKEN = (os.environ.get("MEMORY_HINDSIGHT_TOKEN") or os.environ.get("H
 GBRAIN_URL = (os.environ.get("GBRAIN_URL") or os.environ.get("GBRAIN_BASE_URL") or "http://127.0.0.1:8878").strip().rstrip("/")
 EMBED_URL = (os.environ.get("EMBEDDING_API_URL") or "http://127.0.0.1:8766/health").strip()
 OPENMAUSBOT_STATE_DB = Path(os.environ.get("OPENMAUSBOT_SYNC_STATE_DB", AGENT_HOME / "memory" / "openmausbot_sync_state.db")).expanduser()
-KMM_NOTES_DIR = Path(os.environ.get("KMM_NOTES_DIR", "/srv/knowledge/notes")).expanduser()
+# Accept both names: OLD Hermes config.yaml historically sets KMM_NOTES_ROOT.
+KMM_NOTES_DIR = Path(os.environ.get("KMM_NOTES_DIR") or os.environ.get("KMM_NOTES_ROOT") or "/srv/knowledge/notes").expanduser()
 
 _POOL = ThreadPoolExecutor(max_workers=4)
 _CACHE_LOCK = threading.Lock()
@@ -53,8 +54,17 @@ _KMM_CACHE: dict[Path, tuple[int, dict[str, list[tuple[str, str]]], dict[str, tu
 _RO_DB_CACHE: dict[Path, tuple[tuple[int, int], sqlite3.Connection]] = {}
 
 
+_LITE_STORE: LiteMemoryStore | None = None
+
+
 def _lite_store() -> LiteMemoryStore:
-    return LiteMemoryStore(LITE_DB)
+    # Build once: LiteMemoryStore.__init__ runs a schema write transaction, which must
+    # not happen on every read-only recall (write-lock contention + RO cache churn).
+    global _LITE_STORE
+    with _CACHE_LOCK:
+        if _LITE_STORE is None or _LITE_STORE.db_path != LITE_DB.expanduser():
+            _LITE_STORE = LiteMemoryStore(LITE_DB)
+        return _LITE_STORE
 
 
 def _http_json(url: str, payload: dict[str, Any] | None = None, timeout: int = 8) -> tuple[bool, Any]:
@@ -159,8 +169,11 @@ def _openmausbot_fts_recall(query: str, *, bot_id: str = "", limit: int = 8) -> 
 def _kmm_notes_recall(query: str, *, limit: int = 4) -> list[dict[str, Any]]:
     if not KMM_NOTES_DIR.is_dir():
         return []
+    # Notes live in nested <category>/<topic>/ dirs, so the top-level dir mtime does not
+    # change on edits. Use a signature over all note files (count + newest mtime).
     try:
-        dir_mtime = KMM_NOTES_DIR.stat().st_mtime_ns
+        md_files = sorted(KMM_NOTES_DIR.rglob("*.md"))[:500]
+        dir_mtime = hash((len(md_files), max((p.stat().st_mtime_ns for p in md_files), default=0)))
     except OSError:
         return []
     with _CACHE_LOCK:
@@ -169,7 +182,7 @@ def _kmm_notes_recall(query: str, *, limit: int = 4) -> list[dict[str, Any]]:
         inv, docs = cached[1], cached[2]
     else:
         inv, docs = {}, {}
-        for md in sorted(KMM_NOTES_DIR.rglob("*.md"))[:500]:
+        for md in md_files:
             try:
                 text = md.read_text(encoding="utf-8", errors="replace")
             except OSError:
@@ -319,7 +332,13 @@ def tool_memory_forget(args: dict[str, Any]) -> dict[str, Any]:
     mid = str(args.get("memory_id") or "").strip()
     if not mid:
         return {"ok": False, "error": "memory_id is required"}
-    return _lite_store().forget(mid, reason=str(args.get("reason") or "user_requested").strip())
+    res = _lite_store().forget(mid, reason=str(args.get("reason") or "user_requested").strip())
+    if MODE != "lite" and mid.startswith("lite:"):
+        # memory_remember retains to Hindsight with document_id == memory_id; remove that copy too,
+        # otherwise the "forgotten" fact keeps coming back via shared recall.
+        hs_ok, hs_detail = delete_hindsight_document(mid, hindsight_url=HINDSIGHT_URL, bank=HINDSIGHT_BANK, token=HINDSIGHT_TOKEN)
+        res.update(hindsight_deleted=hs_ok, hindsight_detail=hs_detail)
+    return res
 
 
 def tool_memory_health(_args: dict[str, Any]) -> dict[str, Any]:
@@ -339,8 +358,11 @@ def tool_memory_health(_args: dict[str, Any]) -> dict[str, Any]:
             sync_meta["chunks_total"] = conn.execute("SELECT count(*) FROM synced_chunks").fetchone()[0]
         except sqlite3.Error:
             pass
+    degraded = [name for name, ok in (("hindsight", hs_ok), ("gbrain", gb_ok), ("embedder", em_ok)) if not ok]
     return {
-        "ok": True if (hs_ok or lite_stats["active"] >= 0) else False,
+        # Pro mode's shared layer is Hindsight; without it recall silently loses cross-agent memory.
+        "ok": hs_ok,
+        "degraded": degraded,
         "mode": "pro" if (hs_ok and gb_ok) else "lite-fallback",
         "server": SERVER_NAME,
         "version": SERVER_VERSION,
@@ -384,7 +406,10 @@ def handle_rpc(msg: dict[str, Any]) -> dict[str, Any] | None:
         handler = TOOL_HANDLERS.get(str(params.get("name") or ""))
         if not handler:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unknown tool: {params.get('name')}"}}
-        res = handler(params.get("arguments") or {})
+        try:
+            res = handler(params.get("arguments") or {})
+        except Exception as exc:  # one bad argument must not kill the stdio session
+            res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
         return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}], "isError": not bool(res.get("ok", True))}}
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
@@ -440,7 +465,12 @@ def serve_http(host: str = "127.0.0.1", port: int = 8795, token: str = "") -> in
                 self._send(400, {"error": "invalid_json"})
                 return
             reply = handle_rpc(msg)
-            self._send(200, reply if reply is not None else {"ok": True})
+            if reply is None:  # JSON-RPC notification: MCP Streamable HTTP requires 202, no body
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self._send(200, reply)
 
     server = ThreadingHTTPServer((host, port), Handler)
     try:

@@ -12,7 +12,8 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from .cjk import FTS_TOKENIZER_VERSION, expand_cjk_bigrams
@@ -148,5 +149,28 @@ def retain_to_hindsight(
     try:
         with urlopen(req, timeout=timeout) as resp:
             return 200 <= resp.status < 300, resp.read().decode("utf-8", errors="replace")[:200]
+    except (URLError, OSError) as exc:
+        return False, str(exc)
+
+
+def delete_hindsight_document(
+    document_id: str,
+    *,
+    hindsight_url: str,
+    bank: str = "hermes",
+    token: str = "",
+    timeout: int = 20,
+) -> tuple[bool, str]:
+    """Delete one document (and its derived memories) from Hindsight. 404 counts as already gone."""
+    url = f"{hindsight_url.rstrip('/')}/v1/default/banks/{quote(bank, safe='')}/documents/{quote(document_id, safe='')}"
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = Request(url, headers=headers, method="DELETE")
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            return 200 <= resp.status < 300, resp.read().decode("utf-8", errors="replace")[:200]
+    except HTTPError as exc:
+        return (exc.code == 404), f"http_{exc.code}"
     except (URLError, OSError) as exc:
         return False, str(exc)

@@ -23,7 +23,8 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -187,6 +188,21 @@ def retain_to_hindsight(
         return False, str(exc)
 
 
+def delete_hindsight_document(document_id: str, *, hindsight_url: str = HINDSIGHT_BASE_URL, bank: str = HINDSIGHT_BANK, timeout: int = 20) -> tuple[bool, str]:
+    """Remove a pruned chunk from shared Hindsight memory. 404 counts as already gone."""
+    url = f"{hindsight_url.rstrip('/')}/v1/default/banks/{quote(bank, safe='')}/documents/{quote(document_id, safe='')}"
+    headers = {"Accept": "application/json"}
+    if HINDSIGHT_AUTH_TOKEN:
+        headers["Authorization"] = f"Bearer {HINDSIGHT_AUTH_TOKEN}"
+    try:
+        with urlopen(Request(url, headers=headers, method="DELETE"), timeout=timeout) as resp:
+            return 200 <= resp.status < 300, str(resp.status)
+    except HTTPError as exc:
+        return exc.code == 404, f"http_{exc.code}"
+    except (URLError, OSError) as exc:
+        return False, str(exc)
+
+
 def _classify_tier(path: Path, now_ts: float, cold_age_days: int) -> tuple[str, str]:
     if path.parent.name != "log":
         return "topic", "warm"
@@ -199,11 +215,26 @@ def _classify_tier(path: Path, now_ts: float, cold_age_days: int) -> tuple[str, 
     return "daily_log", "warm"
 
 
-def _delete_chunks(conn: sqlite3.Connection, chunk_ids: list[str]) -> int:
+def _delete_chunks(conn: sqlite3.Connection, chunk_ids: list[str], *, hindsight: dict[str, Any] | None = None, stats: dict[str, Any] | None = None) -> int:
+    """Drop chunks locally; if ``hindsight`` is given, also delete chunks that were pushed there.
+
+    A chunk whose Hindsight delete fails is kept (local row retained) so the next run retries,
+    instead of silently leaving deleted content in shared memory.
+    """
+    removed = 0
     for cid in chunk_ids:
+        if hindsight is not None:
+            row = conn.execute("SELECT hindsight_synced FROM synced_chunks WHERE chunk_id = ?", (cid,)).fetchone()
+            if row and row[0] == 1:
+                ok, _ = delete_hindsight_document(cid, **hindsight)
+                if stats is not None:
+                    stats["hindsight_deleted" if ok else "hindsight_delete_failed"] = stats.get("hindsight_deleted" if ok else "hindsight_delete_failed", 0) + 1
+                if not ok:
+                    continue
         conn.execute("DELETE FROM synced_chunks WHERE chunk_id = ?", (cid,))
         conn.execute("DELETE FROM openmausbot_fts WHERE chunk_id = ?", (cid,))
-    return len(chunk_ids)
+        removed += 1
+    return removed
 
 
 def sync_openmausbot(
@@ -222,8 +253,10 @@ def sync_openmausbot(
         "captured_at": now_iso, "data_dir": str(data_dir), "state_db": str(state_db), "dry_run": dry_run,
         "bots_scanned": 0, "files_scanned": 0, "files_stat_skipped": 0, "files_skipped_sensitive": 0,
         "chunks_blocked_secret": 0, "chunks_unchanged": 0, "chunks_indexed": 0, "chunks_pruned": 0,
-        "hindsight_pushed": 0, "hindsight_failed": 0, "cold_chunks": 0, "warm_chunks": 0,
+        "hindsight_pushed": 0, "hindsight_failed": 0, "hindsight_deleted": 0, "hindsight_delete_failed": 0,
+        "cold_chunks": 0, "warm_chunks": 0,
     }
+    hs_target = {"hindsight_url": hindsight_url, "bank": bank} if push_hindsight else None
     if not workspaces_dir.is_dir():
         stats["status"] = "missing_workspaces_dir"
         return stats
@@ -278,6 +311,7 @@ def sync_openmausbot(
                         conn.execute("INSERT INTO sync_audit (captured_at, event, rel_path, detail) VALUES (?, ?, ?, ?)", (now_iso, "blocked_secret_content", rel_path, f"block={b_idx} rule={rule}"))
 
                 file_chunk_ids: set[str] = set()
+                file_hs_failed = False
                 for idx, chunk in enumerate(chunks):
                     csha = hashlib.sha256(chunk.encode("utf-8")).hexdigest()
                     cid = f"omb:{bot_id[:12]}:{hashlib.sha256(f'{rel_path}:{idx}'.encode()).hexdigest()[:16]}"
@@ -302,6 +336,7 @@ def sync_openmausbot(
                             bank=bank,
                         )
                         hs_ok = 1 if ok else 0
+                        file_hs_failed = file_hs_failed or not ok
                         stats["hindsight_pushed" if ok else "hindsight_failed"] += 1
 
                     conn.execute(
@@ -317,16 +352,20 @@ def sync_openmausbot(
 
                 if not dry_run:
                     stale_ids = [r[0] for r in conn.execute("SELECT chunk_id FROM synced_chunks WHERE rel_path = ?", (rel_path,)) if r[0] not in file_chunk_ids]
-                    stats["chunks_pruned"] += _delete_chunks(conn, stale_ids)
-                    conn.execute("INSERT OR REPLACE INTO synced_files VALUES (?, ?, ?, ?)", (rel_path, st.st_mtime_ns, st.st_size, len(chunks)))
+                    stats["chunks_pruned"] += _delete_chunks(conn, stale_ids, hindsight=hs_target, stats=stats)
+                    # On any Hindsight push failure, store mtime_ns=-1 so the stat fast-path does not
+                    # skip this file next run; already-synced chunks are still skipped per chunk.
+                    conn.execute("INSERT OR REPLACE INTO synced_files VALUES (?, ?, ?, ?)", (rel_path, -1 if file_hs_failed else st.st_mtime_ns, st.st_size, len(chunks)))
 
         if not dry_run:
             # Prune chunks for deleted files
             deleted_paths = [rp for rp in cached_files if rp not in seen_rel_paths]
             for rp in deleted_paths:
                 stale_ids = [r[0] for r in conn.execute("SELECT chunk_id FROM synced_chunks WHERE rel_path = ?", (rp,))]
-                stats["chunks_pruned"] += _delete_chunks(conn, stale_ids)
-                conn.execute("DELETE FROM synced_files WHERE rel_path = ?", (rp,))
+                removed = _delete_chunks(conn, stale_ids, hindsight=hs_target, stats=stats)
+                stats["chunks_pruned"] += removed
+                if removed == len(stale_ids):  # keep the file row while Hindsight deletes still pending
+                    conn.execute("DELETE FROM synced_files WHERE rel_path = ?", (rp,))
             conn.execute("INSERT OR REPLACE INTO sync_meta VALUES ('last_sync_at', ?)", (now_iso,))
             conn.execute("INSERT OR REPLACE INTO sync_meta VALUES ('last_sync_stats', ?)", (json.dumps(stats, ensure_ascii=False),))
             conn.commit()
