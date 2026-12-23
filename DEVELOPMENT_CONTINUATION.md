@@ -302,6 +302,15 @@ Confirm soak checks are clean → back up all files on both servers → edit a c
 无需新增：OLD 的 Hermes 任务 `dual-server-watch`（每 15 分钟，发到 Telegram）已覆盖两台服务器的所有失败单元（包括 `hermes-memory-health.service`）、pin 漂移和 NEW 失联；连续 3 次发现才通知，未恢复时每 6 小时提醒，恢复后也会通知。局限：它运行在 OLD 上，OLD 整机或其 Hermes 停止时不会有通知。NEW 没有配置 Telegram。
 Nothing to add: the OLD Hermes job `dual-server-watch` (every 15 minutes, to Telegram) already covers every failed unit on both servers (including `hermes-memory-health.service`), pin drift, and NEW being unreachable. It alerts after 3 consecutive sightings, reminds every 6 hours, and reports recovery. Limitation: it runs on OLD, so nothing is sent if OLD or its Hermes is down. NEW has no Telegram configured.
 
+### 10.5 OLD 告警处理（2026-12-23 09:00 PST） / OLD alert fixes (2026-12-23 09:00 PST)
+
+负责人授权：巡检发现异常时自动处理（范围限制见 10.3）。 / Owner authorized automatic repair of anomalies found by monitoring.
+
+| 告警 / Alert | 根因 / Root cause | 改动与回滚 / Change and rollback |
+|---|---|---|
+| NEW"业务数据镜像过期"（08:24 PST） / NEW "business data mirror stale" | `hermes-business-publish` 快照约需 2 分钟，途中股票副本换代，发布按设计中止（`stock authority changed during snapshot`），5 分钟后才重试，数据超过 900 秒。 / The snapshot takes about 2 min; the stock replica switched generation midway, the publish aborted by design and retried only 5 min later, passing the 900 s limit. | `hermes-business-publish.service.d/10-retry-once.conf`：失败后 30 秒重试一次，第二次失败仍报错。删除该文件并 `daemon-reload` 即回滚。 / Retries once after 30 s; a second failure still fails the unit. Delete the file and `daemon-reload` to roll back. |
+| OLD"资源预警：磁盘占用 64%" / OLD "resource warning: disk 64%" | **与磁盘无关**（预警线为 85% 或剩余 <12 GiB）。48 小时内 4 次告警都是内存压力 `memory_psi_full60` 瞬间 ≥1（1.07–1.58），可用内存均 ≥5.3 GiB。发布任务运行时实测可把该值推过 1。具体机制仍在测量。 / **Not about disk** (warning at 85% or <12 GiB free). All 4 alerts in 48 h were momentary memory pressure ≥1 with ≥5.3 GiB available. A running publish was measured pushing it past 1; the exact mechanism is still being measured. | `server_resource_guard.py` 告警增加"触发原因"，阈值未改（备份在 `.backup-20261223-audit/`）。`hermes-worker-notify` 内存上限 128M→256M（累计撞上限 180 万次），`hermes-business-publish` 512M→1G，均为 `70-memory-cap.conf`。 / The alert now names its trigger; thresholds unchanged. Memory caps raised: notify 128M→256M (it had hit the cap 1.8 million times), publish 512M→1G, both in `70-memory-cap.conf`. |
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
