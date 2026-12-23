@@ -156,7 +156,7 @@
 
 ## 8. 执行报告：审计修复已部署（2026-12-23 03:45 PST） / Execution Report: Audit Fixes Deployed
 
-> 负责人指示"立即修复并同步到服务器"。按其早前指令**未推送 GitHub**；代码在本地分支 `fix/v4.0.1-audit`（基于 `local/soak-48h`）。版本号已按负责人指示（2026-12-23）统一为 `4.0.0`：4.0.0 尚在开发中，不递增版本号，原 4.1.0 内容并入 4.0.0。
+> 负责人指示"立即修复并同步到服务器"。按其早前指令**未推送 GitHub**；代码在本地分支 `fix/v4.0.1-audit`（基于 `local/soak-48h`）。版本号已按负责人指示（2026-12-23）统一为 `4.0.0`：4.0.0 尚在开发中，不递增版本号，原 4.1.0 内容并入 4.0.0。NEW/OLD 已部署的 `hermes_memory/__init__.py` 同步改为 `4.0.0`（备份 `.backup-20261223-audit/__init__.py.v410`），NEW MCP `serverInfo.version=4.0.0` 已验证。
 > Owner instructed "repair and sync to servers now". Per the earlier freeze instruction **nothing was pushed to GitHub**; code is on local branch `fix/v4.0.1-audit` (based on `local/soak-48h`). Per owner instruction (2026-12-23) all version strings are unified to `4.0.0`: 4.0.0 is still in development, no bump; former 4.1.0 content is folded into 4.0.0.
 
 ### 8.1 已修复并上线 / Fixed and live
