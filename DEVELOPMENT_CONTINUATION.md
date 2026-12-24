@@ -408,6 +408,16 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 - **未确认 / Not confirmed**：12-23 的两次 `hn.algolia.com` 失败没有重现（15 次全部成功），原因不明；多试一次应有帮助。 / The two `hn.algolia.com` failures on 12-23 could not be reproduced (15 of 15 succeeded), so their cause is unknown; the extra try should help.
 - 故障登记中的 04:01 案例按规定保留，未改动。 / The 04:01 case stays in the fault registry unchanged.
 
+**08:00 PST 定时运行已成功（`aa472c7f`）。 / The scheduled 08:00 PST run succeeded (`aa472c7f`).**
+
+### 10.15 Codex 账号用量耗尽（2026-12-24 07:11 PST 起，未修改） / Codex account quota exhausted (nothing changed)
+
+- **事实 / Facts**：`openai-codex` 从 07:11 PST 起对所有模型返回 429。OLD 日志给出的恢复时间约为 12-26 14:00 PST。 / `openai-codex` has returned 429 for every model since 07:11 PST. OLD's log puts recovery at about 12-26 14:00 PST.
+- **受影响 / Affected**：NEW 的 `magic-intake.service`（邮件摘要，没有备用模型；待处理邮件留在库中）；经 `magic-engine` 的其他助理请求；OLD 任务 `7dedbfb32217`（指定了 Codex 模型）。NEW 的 `hermes-memory-health` 因 `magic-intake` 失败而连带报警。 / `magic-intake.service` on NEW (mail summaries, no fallback model; unprocessed mail stays in its database), other assistant requests through `magic-engine`, and OLD job `7dedbfb32217`, which is set to a Codex model. `hermes-memory-health` on NEW alarms only because `magic-intake` is failing.
+- **不受影响 / Not affected**：Hindsight 不使用大模型（provider 均为 `none`）；OLD 的 Hermes 自动改用 DeepSeek。 / Hindsight uses no LLM (every provider is `none`), and Hermes on OLD falls back to DeepSeek.
+- **未改动的原因 / Why nothing was changed**：给 `magic-intake` 换模型意味着把邮件内容发给另一家供应商，应由负责人决定。 / Switching `magic-intake` to another model would send mail content to a different provider; that is the owner's decision.
+- **同时段的短暂抖动 / A brief blip in the same hour**：OLD 的健康检查在 07:47 PST 报 Hindsight 和嵌入服务异常，08:04 PST 重跑正常；7 天内首次，未改动。 / OLD's health check reported Hindsight and the embedder degraded at 07:47 PST; a rerun at about 08:04 PST passed. First time in 7 days; nothing changed.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
