@@ -368,6 +368,16 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 
 **待负责人决定 / Owner decision**：恢复（仅在该脚本内使用所有者账号）或停用触发（如果 NEW 已取代它）。未改动任何账号、脚本或任务。 / Either restore it (use the owner account in this script only) or retire the trigger if NEW has replaced it. No account, script or job was changed.
 
+### 10.11 NEW 股票代码被资产同步误删（2026-12-23 18:00 PST） / Stock code on NEW removed by asset sync
+
+**现象 / Symptom**：12-22 CST 起，NEW 的 `market` 作业大多以 `stock_cycle_failed` 结束，部分只运行 1 秒且无输出。 / Since 12-22 CST most `market` jobs on NEW ended in `stock_cycle_failed`, some after 1 second with no output.
+
+**原因 / Cause**：OLD 的 `~/hermes-auto` 被移除（操作者未查明），`asset_sync.py` 随后于 12-21 09:36 PST 按“来源已退役”规则在 NEW 上归档并删除了 `~/hermes-auto/analysis` 的 116 个文件，但 NEW 的股票作业仍在使用它们。 / OLD's `~/hermes-auto` was removed (by whom is unknown), and `asset_sync.py` then archived and deleted 116 files on NEW at 12-21 09:36 PST under its retired-source rule, although NEW's stock jobs still use them.
+
+**修复 / Fix**：从同步程序自己的备份 `/srv/asset-sync/backups/1797874581039793603` 补回缺失文件（不覆盖），116 个文件逐一比对无差异；`data_sources` 可加载并取得实时报价。这些文件已不在同步状态或清单中，之后一次同步未再删除。备份保留。 / Restored from the sync's own backup without overwriting; all 116 files match, and `data_sources` loads and returns live quotes. The files are no longer in the sync state or manifest, and a later sync left them alone. The backup is kept.
+
+**尚未解决 / Still open**：(1) `update_dsa_stocklist.py`（17:30 CST）需要 NEW 上没有的 `gh`，与 10.10 同属 DSA 决定；(2) 12-23 CST 两次采集因 BaoStock 过慢达到 840 秒上限；(3) `pool.db` 缺少 12-22 CST 整天数据（12-23 有 4,991 条）；(4) 退役规则不检查 NEW 是否仍在使用，删除 OLD 来源前须先确认。 / (1) `update_dsa_stocklist.py` needs `gh`, which NEW lacks; part of the DSA decision in 10.10. (2) Two 12-23 CST runs hit the 840 s limit on slow BaoStock. (3) `pool.db` has no data for 12-22 CST. (4) The retirement rule does not check whether NEW still uses a file; confirm before deleting a source on OLD.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
