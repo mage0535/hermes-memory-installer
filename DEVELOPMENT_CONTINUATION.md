@@ -397,6 +397,8 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 
 NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本地备份成功并通过完整性检查；异地复制失败，因为脚本里的目标主机从 NEW 连不上（22 端口超时，也没有对应的 NetBird 路由）。目标不是 OLD：地址不同，OLD 上也没有脚本所用的 `dhrelay` 账号。正确的目标只有同事知道，所以没有改动；脚本把失败显示出来是有意设计。需要同事提供可连通的地址，或让目标主机上线。定时器每天 11:30 PST 运行，修好前每天都会失败。 / `batch-dh-gateway-backup.service` on NEW was added by a colleague that day. The local backup succeeds and passes its integrity check; the off-site copy fails because NEW can't reach the target host in the script (port 22 times out and there is no NetBird route). The target isn't OLD: the address differs and OLD has no `dhrelay` account. Only the colleague knows the right target, so nothing was changed; showing the failure is by design. It needs a reachable address or the target brought online. The timer runs daily at 11:30 PST and will fail until then.
 
+**已恢复（2026-12-24 03:39 PST） / Recovered**：同事把异地目标改为 Google Drive（rclone，先加密再上传），03:39 PST 的运行成功，上传后比对 0 差异；`hermes-memory-health` 随后自动恢复。留意：rclone 共用的 Google 客户端 ID 从 2027-04-01 起会被严格限速，之前应换成自己的。 / The colleague moved the off-site copy to Google Drive (rclone, encrypted before upload). The 03:39 PST run succeeded with 0 differences after upload, and `hermes-memory-health` then recovered by itself. Note: rclone's shared Google client ID will be heavily rate limited from 2027-04-01, so they should switch to their own before then.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
