@@ -426,6 +426,18 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 - 反复 `cat` 无法把文件留在缓存（只留住 10% 和 42%，当时仍有约 5–9 GB 空闲内存）。这次用临时只读进程对两个文件执行 `mlock`（NEW，`hermes-cold-warm`，上限 6 GB），任务结束后已停止。 / Repeated `cat` did not keep the files cached (only 10% and 42% stayed, with about 5–9 GB of memory free). This time a temporary read-only process on NEW held both files with `mlock` (`hermes-cold-warm`, 6 GB cap); it was stopped afterwards.
 - 这说明瓶颈是机械硬盘读取，支持把两个数据库移到固态硬盘。在此之前每天 09:10 都需要预热。 / This points to HDD reads as the bottleneck and supports moving both databases to the SSD. Until then the daily 09:10 run needs warming.
 
+### 10.17 GBrain 固定题未进前五：不是补向量造成的（2026-12-24 15:00 PST） / GBrain's fixed question outside the top 5: not caused by the vector backfill
+
+每日验收报告（任务 `16c68de21fa7`，CST 日期）显示： / The daily acceptance reports (job `16c68de21fa7`, CST dates) show:
+
+| 日期 / Date | 向量覆盖 / Coverage | 目标页 / Target page |
+|---|---|---|
+| 12-20, 12-21, 12-22 | 12-22 为完整覆盖 / full on 12-22 | 未命中 / Missed |
+| 12-23 | 56.2% | 第 2 位 / 2nd |
+| 12-24, 12-25 | 100% | 未命中 / Missed |
+
+唯一一次命中出现在近一半页面没有向量的那天，竞争页面少了，很可能因此才排到第 2。补齐向量后回到了原来的水平，并没有让检索变差。这是补向量之前就有的排序问题。下一步：先用一组问题测出整体命中率，再决定是否调参；不要只针对这一题调整。 / The only hit came on the day nearly half the pages had no vector, so it probably ranked 2nd because it had fewer competitors. Restoring the vectors returned results to the earlier level rather than making search worse. The ranking weakness predates the backfill. Next: measure the hit rate over a set of questions before any tuning; do not tune for this one question.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
