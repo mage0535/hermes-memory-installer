@@ -399,6 +399,15 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 
 **已恢复（2026-12-24 03:39 PST） / Recovered**：同事把异地目标改为 Google Drive（rclone，先加密再上传），03:39 PST 的运行成功，上传后比对 0 差异；`hermes-memory-health` 随后自动恢复。留意：rclone 共用的 Google 客户端 ID 从 2027-04-01 起会被严格限速，之前应换成自己的。 / The colleague moved the off-site copy to Google Drive (rclone, encrypted before upload). The 03:39 PST run succeeded with 0 differences after upload, and `hermes-memory-health` then recovered by itself. Note: rclone's shared Google client ID will be heavily rate limited from 2027-04-01, so they should switch to their own before then.
 
+### 10.14 趋势采集间歇失败（2026-12-24 05:00 PST，已修复） / Trends collection failing intermittently (fixed)
+
+- **现象 / Symptom**：`hourly_trends` 偶尔报 `native_hourly_source_partial_failure`（12-24 04:01 PST 因 `github.com`）。 / It occasionally ended with that error; on 12-24 at 04:01 PST the source was `github.com`.
+- **根因 / Root cause**：Python `urllib` 总会发送 `Connection: close`，GitHub 的热门项目页（约 620 KB）因此常在传完前被断开。实测：带此请求头 25 次断 7 次，不带则 50 次全部成功；直连也有同样问题，压缩无效。 / Python `urllib` always sends `Connection: close`, and GitHub then often cuts its 620 KB trending page short: 7 of 25 tries with the header, 0 of 50 without. It also happens without the proxy, and compression doesn't help.
+- **修复 / Fix**：`/srv/hermes-worker/channel_cycle/hourly_native.py`（NEW，不在 pin 基线内）对 `github.com` 改用 `curl`；`hourly_trends` 各来源最多试 3 次（间隔 3 秒、10 秒），3 次都失败仍报错。备份与测试脚本：`/mnt/data/upgrades/20261224-hourly-retry/`。 / `github.com` is now fetched with `curl`, and each `hourly_trends` source gets up to 3 tries (3 s and 10 s apart); if all fail it is still reported.
+- **验证 / Verified**：12 次真实采集全部一次成功；模拟前两次失败可恢复；模拟断线仍报 `no_response`。下一次定时运行为 08:00 PST。 / 12 real collections succeeded first time; two simulated failures were recovered; a simulated outage still reports `no_response`. Next scheduled run: 08:00 PST.
+- **未确认 / Not confirmed**：12-23 的两次 `hn.algolia.com` 失败没有重现（15 次全部成功），原因不明；多试一次应有帮助。 / The two `hn.algolia.com` failures on 12-23 could not be reproduced (15 of 15 succeeded), so their cause is unknown; the extra try should help.
+- 故障登记中的 04:01 案例按规定保留，未改动。 / The 04:01 case stays in the fault registry unchanged.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
