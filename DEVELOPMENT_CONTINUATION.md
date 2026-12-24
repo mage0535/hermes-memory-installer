@@ -360,6 +360,14 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 
 **10.8 验证 / 10.8 verified**：日报 14:00 PST 首次定时运行显示 60/100 DEGRADED，召回检查 10 题。 / The first scheduled report after the fix ran at 14:00 PST and showed 60/100 DEGRADED with 10 recall checks.
 
+### 10.10 OLD 每日 DSA 触发失败（2026-12-23 17:40 PST） / OLD daily DSA trigger fails
+
+**现象 / Symptom**：任务 `市场数据(含DSA触发)`（`0f2916331b82`）每个工作日 09:00 CST 顺带执行 `dsa_trigger.sh`，触发 GitHub Actions。现存 59 份每日触发记录没有一份是 completed；该工作流在 GitHub 上最近一次运行是 2026-07-29。市场数据采集本身正常。 / The job also runs `dsa_trigger.sh` at 09:00 CST on weekdays. None of the 59 stored trigger records is completed, and the workflow last ran on GitHub on 2026-07-29. Market data collection itself is fine.
+
+**原因 / Cause**：OLD 上 `gh` 当前使用的账号对该仓库只有读取权限（`push=false`），无法触发工作流；仓库所有者的账号也已登录，但不是当前账号。脚本丢弃了错误输出，因此只显示“结果不确定”。原因由权限推断，未实际重试触发。 / The active `gh` account on OLD can only read the repository, so it cannot start the workflow. The owner account is logged in but not active. The script discards the error output. Inferred from permissions; the trigger was not retried.
+
+**待负责人决定 / Owner decision**：恢复（仅在该脚本内使用所有者账号）或停用触发（如果 NEW 已取代它）。未改动任何账号、脚本或任务。 / Either restore it (use the owner account in this script only) or retire the trigger if NEW has replaced it. No account, script or job was changed.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
