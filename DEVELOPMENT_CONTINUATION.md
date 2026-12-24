@@ -418,6 +418,8 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 - **未改动的原因 / Why nothing was changed**：给 `magic-intake` 换模型意味着把邮件内容发给另一家供应商，应由负责人决定。 / Switching `magic-intake` to another model would send mail content to a different provider; that is the owner's decision.
 - **同时段的短暂抖动 / A brief blip in the same hour**：OLD 的健康检查在 07:47 PST 报 Hindsight 和嵌入服务异常，08:04 PST 重跑正常；7 天内首次，未改动。 / OLD's health check reported Hindsight and the embedder degraded at 07:47 PST; a rerun at about 08:04 PST passed. First time in 7 days; nothing changed.
 
+- **同样受影响 / Also affected**：NEW 的每日自媒体批处理（08:00 PST，作业 `42f3f770`，故障登记第 133 个案例）指定使用 Codex，启动前的模型检查未通过（`provider_preflight_failed`），没有生成任何内容；恢复前每天都会这样。12-21 和 12-23 的批处理也以 `failed` 结束，但那是额度耗尽之前，原因未查。 / The daily media batch on NEW (08:00 PST, job `42f3f770`, fault case 133) is set to Codex and stopped at its model check (`provider_preflight_failed`) without producing anything; this will repeat daily until the quota returns. The 12-21 and 12-23 batches also ended as `failed`, but before the quota ran out; their cause was not investigated.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
