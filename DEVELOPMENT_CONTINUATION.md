@@ -393,6 +393,10 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 - **仍有的缺口 / Remaining gap**：`market_pipeline.sh` 只在前一天有部分数据时才补采，整天缺失（0 行）不会补；而且新浪已是新一天的报价时，校验不通过，补采也写不进去。以后出现缺失日仍需人工用 `backfill2.py` 的方法处理。 / `market_pipeline.sh` refills only a partly filled previous day, never an empty one, and once Sina shows a newer day the check fails and nothing is written. Missing days still need the `backfill2.py` method by hand.
 - 使用过这些日期的旧选股或回测结果没有重算。 / Older stock picks or backtests that used these dates were not recalculated.
 
+### 10.13 数字人网关异地备份失败（2026-12-23 21:58 PST，未修改） / Digital-human gateway off-site backup failing (not changed)
+
+NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本地备份成功并通过完整性检查；异地复制失败，因为脚本里的目标主机从 NEW 连不上（22 端口超时，也没有对应的 NetBird 路由）。目标不是 OLD：地址不同，OLD 上也没有脚本所用的 `dhrelay` 账号。正确的目标只有同事知道，所以没有改动；脚本把失败显示出来是有意设计。需要同事提供可连通的地址，或让目标主机上线。定时器每天 11:30 PST 运行，修好前每天都会失败。 / `batch-dh-gateway-backup.service` on NEW was added by a colleague that day. The local backup succeeds and passes its integrity check; the off-site copy fails because NEW can't reach the target host in the script (port 22 times out and there is no NetBird route). The target isn't OLD: the address differs and OLD has no `dhrelay` account. Only the colleague knows the right target, so nothing was changed; showing the failure is by design. It needs a reachable address or the target brought online. The timer runs daily at 11:30 PST and will fail until then.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
