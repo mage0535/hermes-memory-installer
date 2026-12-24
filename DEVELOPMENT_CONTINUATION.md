@@ -420,6 +420,8 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 
 - **同样受影响 / Also affected**：NEW 的每日自媒体批处理（08:00 PST，作业 `42f3f770`，故障登记第 133 个案例）指定使用 Codex，启动前的模型检查未通过（`provider_preflight_failed`），没有生成任何内容；恢复前每天都会这样。12-21 和 12-23 的批处理也以 `failed` 结束，但那是额度耗尽之前，原因未查。 / The daily media batch on NEW (08:00 PST, job `42f3f770`, fault case 133) is set to Codex and stopped at its model check (`provider_preflight_failed`) without producing anything; this will repeat daily until the quota returns. The 12-21 and 12-23 batches also ended as `failed`, but before the quota ran out; their cause was not investigated.
 
+- **Magic 每日晨报 / Magic morning brief**：12-24 15:10 PST 的晨报两次尝试都因 429 失败，没有发出；`magic-routine-notify-postflight.service` 因此在 15:25 PST 正确报错。12-25 15:10 PST 那次也早于额度恢复，预计同样失败。未改动。 / The 12-24 15:10 PST brief failed both tries with 429 and was not sent, so `magic-routine-notify-postflight.service` correctly failed at 15:25 PST. The 12-25 15:10 PST brief also comes before the quota returns and should fail too. Nothing changed.
+
 ### 10.16 冷库索引刷新：预热后 20 秒完成（2026-12-24 09:10 PST） / Cold index refresh: 20 seconds with the files in memory
 
 - `state-archive-index-py` 于 09:10:10 开始、09:10:30 结束，状态 ok（7114 个会话，151320 条消息）。12-23 用时 898 秒（时限 900 秒）。 / It ran from 09:10:10 to 09:10:30, status ok (7114 sessions, 151320 messages). On 12-23 it took 898 of the allowed 900 seconds.
