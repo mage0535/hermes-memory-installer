@@ -420,6 +420,12 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 
 - **同样受影响 / Also affected**：NEW 的每日自媒体批处理（08:00 PST，作业 `42f3f770`，故障登记第 133 个案例）指定使用 Codex，启动前的模型检查未通过（`provider_preflight_failed`），没有生成任何内容；恢复前每天都会这样。12-21 和 12-23 的批处理也以 `failed` 结束，但那是额度耗尽之前，原因未查。 / The daily media batch on NEW (08:00 PST, job `42f3f770`, fault case 133) is set to Codex and stopped at its model check (`provider_preflight_failed`) without producing anything; this will repeat daily until the quota returns. The 12-21 and 12-23 batches also ended as `failed`, but before the quota ran out; their cause was not investigated.
 
+### 10.16 冷库索引刷新：预热后 20 秒完成（2026-12-24 09:10 PST） / Cold index refresh: 20 seconds with the files in memory
+
+- `state-archive-index-py` 于 09:10:10 开始、09:10:30 结束，状态 ok（7114 个会话，151320 条消息）。12-23 用时 898 秒（时限 900 秒）。 / It ran from 09:10:10 to 09:10:30, status ok (7114 sessions, 151320 messages). On 12-23 it took 898 of the allowed 900 seconds.
+- 反复 `cat` 无法把文件留在缓存（只留住 10% 和 42%，当时仍有约 5–9 GB 空闲内存）。这次用临时只读进程对两个文件执行 `mlock`（NEW，`hermes-cold-warm`，上限 6 GB），任务结束后已停止。 / Repeated `cat` did not keep the files cached (only 10% and 42% stayed, with about 5–9 GB of memory free). This time a temporary read-only process on NEW held both files with `mlock` (`hermes-cold-warm`, 6 GB cap); it was stopped afterwards.
+- 这说明瓶颈是机械硬盘读取，支持把两个数据库移到固态硬盘。在此之前每天 09:10 都需要预热。 / This points to HDD reads as the bottleneck and supports moving both databases to the SSD. Until then the daily 09:10 run needs warming.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
