@@ -386,7 +386,12 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 2. **停用 OLD 的 GitHub DSA 触发（10.10）**：NEW 的 `dsa` 作业通常每个交易日成功运行两次，已取代它。`stock_cycle_dispatch.py` 不再在 09:00 CST 调用 `trigger_dsa_once`；模拟派发确认市场采集仍正常派发。备份：`~/.hermes/scripts/.backup-20261223-audit/stock_cycle_dispatch.py.pre-dsa-retire`。 / **OLD's GitHub DSA trigger is retired**: the `dsa` job on NEW normally succeeds twice each trading day. A simulated dispatch confirmed market collection is still sent.
 3. **补采 12-22 CST 行情（10.11）**：未使用 `fetch_daily_prices.py --date`，因为它的交叉校验、备用来源和陈旧修正都取**实时**报价，会把当天价格写入历史日期。改用一次性脚本：仅 BaoStock 历史数据，用 12-23 收盘价和涨跌幅反推核对，通过后才以 `insert or ignore` 写入 `daily_data`。脚本、日志和数据库备份在 `/mnt/data/upgrades/20261223-pool-backfill/`。结果见该目录 `run.log`。 / **12-22 CST backfill**: `fetch_daily_prices.py --date` was not used because its cross-check, fallback and stale correction all read **live** quotes and would store today's prices under a past date. A one-off script uses BaoStock history only, checks it against the close implied by 12-23, and writes with `insert or ignore`. See `run.log` there for the result.
 
-**注意 / Caution**：`market_pipeline.sh` 的 `backfill_yesterday_if_needed` 也使用 `--date`，存在同样风险（尚未修改）。 / `backfill_yesterday_if_needed` in `market_pipeline.sh` also uses `--date` and carries the same risk (not changed yet).
+**结果（2026-12-23 19:45 PST） / Result**
+- 补入 09-14（4993 行）、09-21（4993 行）、12-22（4991 行）；5316 只股票全部取回，`quick_check` ok。 / Added 09-14 (4993 rows), 09-21 (4993) and 12-22 (4991); all 5316 stocks were fetched.
+- 08-20 有 684 只股票的价格实为 08-21 收盘价（08-21 自动补采时写入）。已按 BaoStock 历史数据更正，旧值在 `before-0820.json`，`raw_data` 未改。更正后 101 个交易日的相邻日核对全部通过。 / On 08-20, 684 stocks held the 08-21 close, written by the 08-21 refill. They were corrected from BaoStock history; old values are in `before-0820.json` and `raw_data` is unchanged. All 101 days now pass the neighbour check.
+- **更正**：上文第 3 点说 `--date` 会把当天价格写入历史日期，对现行版本不成立。09-23 版的新浪采集会核对报价日期，日期不符时整次不写入。脚本未改。 / **Correction**: item 3 above says `--date` stores today's prices under a past date. That isn't true of the current version: its Sina code checks the quote date, and on a mismatch nothing is written. The script was not changed.
+- **仍有的缺口 / Remaining gap**：`market_pipeline.sh` 只在前一天有部分数据时才补采，整天缺失（0 行）不会补；而且新浪已是新一天的报价时，校验不通过，补采也写不进去。以后出现缺失日仍需人工用 `backfill2.py` 的方法处理。 / `market_pipeline.sh` refills only a partly filled previous day, never an empty one, and once Sina shows a newer day the check fails and nothing is written. Missing days still need the `backfill2.py` method by hand.
+- 使用过这些日期的旧选股或回测结果没有重算。 / Older stock picks or backtests that used these dates were not recalculated.
 
 ---
 
