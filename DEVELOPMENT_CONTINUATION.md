@@ -378,6 +378,16 @@ The publish job handles about 1.9 GB and kept evicting its cache under 512M and 
 
 **尚未解决 / Still open**：(1) `update_dsa_stocklist.py`（17:30 CST）需要 NEW 上没有的 `gh`，与 10.10 同属 DSA 决定；(2) 12-23 CST 两次采集因 BaoStock 过慢达到 840 秒上限；(3) `pool.db` 缺少 12-22 CST 整天数据（12-23 有 4,991 条）；(4) 退役规则不检查 NEW 是否仍在使用，删除 OLD 来源前须先确认。 / (1) `update_dsa_stocklist.py` needs `gh`, which NEW lacks; part of the DSA decision in 10.10. (2) Two 12-23 CST runs hit the 840 s limit on slow BaoStock. (3) `pool.db` has no data for 12-22 CST. (4) The retirement rule does not check whether NEW still uses a file; confirm before deleting a source on OLD.
 
+### 10.12 负责人授权后的决定（2026-12-23 18:50 PST） / Decisions after the owner delegated them
+
+负责人回复“由你决定”，据此： / The owner replied that these are mine to decide:
+
+1. **10.8 的待批准 A、B**：并入 12-24 修复窗口，在冷库修复验证完成后执行。先证明新 `state.db` 没有丢数据；只接受这一次已核实的替换，不放宽通用检查；旧请求保留失败记录、不重放。 / **10.8 items A and B** join the 12-24 window, after the cold-archive repair is verified. Prove the new `state.db` lost nothing first; accept only this one verified replacement; keep failure records and replay nothing.
+2. **停用 OLD 的 GitHub DSA 触发（10.10）**：NEW 的 `dsa` 作业通常每个交易日成功运行两次，已取代它。`stock_cycle_dispatch.py` 不再在 09:00 CST 调用 `trigger_dsa_once`；模拟派发确认市场采集仍正常派发。备份：`~/.hermes/scripts/.backup-20261223-audit/stock_cycle_dispatch.py.pre-dsa-retire`。 / **OLD's GitHub DSA trigger is retired**: the `dsa` job on NEW normally succeeds twice each trading day. A simulated dispatch confirmed market collection is still sent.
+3. **补采 12-22 CST 行情（10.11）**：未使用 `fetch_daily_prices.py --date`，因为它的交叉校验、备用来源和陈旧修正都取**实时**报价，会把当天价格写入历史日期。改用一次性脚本：仅 BaoStock 历史数据，用 12-23 收盘价和涨跌幅反推核对，通过后才以 `insert or ignore` 写入 `daily_data`。脚本、日志和数据库备份在 `/mnt/data/upgrades/20261223-pool-backfill/`。结果见该目录 `run.log`。 / **12-22 CST backfill**: `fetch_daily_prices.py --date` was not used because its cross-check, fallback and stale correction all read **live** quotes and would store today's prices under a past date. A one-off script uses BaoStock history only, checks it against the close implied by 12-23, and writes with `insert or ignore`. See `run.log` there for the result.
+
+**注意 / Caution**：`market_pipeline.sh` 的 `backfill_yesterday_if_needed` 也使用 `--date`，存在同样风险（尚未修改）。 / `backfill_yesterday_if_needed` in `market_pipeline.sh` also uses `--date` and carries the same risk (not changed yet).
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
