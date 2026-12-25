@@ -278,7 +278,7 @@ The file is pinned by a manifest, which is pinned by the worker, which is pinned
 
 ### 10.3 冷库修复执行方案（负责人已于 2026-12-23 批准，观察期结束后执行） / Cold-archive repair plan (owner approved 2026-12-23; run after the soak)
 
-**时间 / When**：2026-12-24 19:40 PST 之后。**状态：未开始。** / After 2026-12-24 19:40 PST. **Status: not started.**
+**时间 / When**：2026-12-24 19:40 PST 之后。**状态：已完成，见 10.19。** / After 2026-12-24 19:40 PST. **Status: done, see 10.19.**
 
 **批准范围 / Approved scope**：(1) 更新下列受 pin 保护的文件及基线；(2) 核对数据后结案 4 个旧请求：`17cb7ff5`、`9de8dd1b`、`0d272546`、`15a3c6b9`。保留失败记录，不重放。不推送 GitHub。
 (1) Update the pin-protected files and baselines below; (2) close these 4 old requests after verifying the data. Keep failure records, no replay, no GitHub push.
@@ -444,6 +444,33 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 
 - **NEW `bg-deploy-stop-guard-1798161994.service`（同事的临时任务 / a colleague's one-off）**：18:11 PST 运行时报 `No module named 'batch_dh'`。命令里的 `PYTHONPATH` 写的是 `/mnt/data/digital-person-s0`，而正式网关服务用的是 `/opt/batch-dh-gateway:/opt/batch-dh`。主机当时已关机，每分钟一次的 `digital-24g-watchdog` 也确认是 Stopped。没有找到生成这条命令的脚本，可能是手工输入的。未改动，失败记录保留。**以后再用这条命令，请改成上面的正确路径。** / It ran at 18:11 PST and failed with `No module named 'batch_dh'`: its `PYTHONPATH` names `/mnt/data/digital-person-s0`, while the real gateway service uses `/opt/batch-dh-gateway:/opt/batch-dh`. The host was already off, and the once-a-minute `digital-24g-watchdog` also reports Stopped. No script that generates the command was found, so it may have been typed by hand. Nothing changed; the failed record is kept. **Use the correct path above if the command is reused.**
 - **OLD `egress-static-check.service`**：18:15 PST 时 `xray-us.json:us-backup` 的 Cloudflare 请求没有响应，Google 和 GitHub 正常。3 轮只读重测全部通过，随后重跑了正式检查。该检查每条线路只测一次，偶发超时也会报警；未修改脚本。 / At 18:15 PST the Cloudflare request through `xray-us.json:us-backup` got no response, while Google and GitHub worked. Three read-only retests all passed, and the official check was then rerun. The check probes each route only once, so a brief timeout can raise an alarm; the script was not changed.
+
+### 10.19 冷库修复已完成（2026-12-24 20:45 PST） / Cold-archive repair completed
+
+负责人 2026-12-23 批准，观察期结束后执行。4 个冷库任务已恢复，4 个旧请求已结案，未重放。 / Approved by the owner on 2026-12-23 and run after the soak. The 4 cold jobs work again; the 4 old requests are closed with no replay.
+
+**根因 / Root causes**
+1. **[已证实 / confirmed]** `legacy_cold_actions.py` 写死了旧的 GBrain 启动命令。现在同时核对新命令、实际运行的程序路径和程序文件的 SHA-256。**以后升级 GBrain，必须同步更新这里的 `GBRAIN_BINARY` 和 `GBRAIN_BINARY_SHA`，并重走整条 pin 链。** / The old GBrain start command was hard-coded. The code now checks the new command, the path of the running program and its SHA-256. **Any future GBrain upgrade must update `GBRAIN_BINARY` and `GBRAIN_BINARY_SHA` here and redo the whole pin chain.**
+2. **[已证实 / confirmed]** 冷库在机械硬盘上，核对一次会话库用 430 秒，任务上限 900 秒。改到固态硬盘后为 4 秒。 / The cold store was on the hard disk, where verifying the session database took 430 s against a 900 s job limit. On the SSD it takes 4 s.
+
+**改动 / Changes**
+- NEW 15 个文件、OLD 7 个文件，两台的 pin 基线按新哈希更新。pin 仍为 NEW 519/2/0、OLD 312/2/0。 / 15 files on NEW and 7 on OLD; both pin baselines were remapped to the new hashes. Pins are still 519/2/0 and 312/2/0.
+- **原方案没写到的一处 / One change the plan missed**：周备份的历史请求 `1740…` 内含旧 worker 哈希。`legacy_maintenance_client.py` 现在用签发时的哈希（`ORIGINAL_1740_WORKER_SHA`）核对这条历史记录，当前 worker 另行核对。 / The historical weekly request `1740…` contains the old worker hash. `legacy_maintenance_client.py` now checks that record against the hash it was signed with, and checks the current worker separately.
+- NEW 的 `cold-control-r2` 改用固态硬盘：挂载单元加了 `10-ssd.conf`。硬盘上的原件保留在原处，但**从现在起不再更新**。冷库目录一直不在 restic 备份范围内。 / `cold-control-r2` on NEW now uses the SSD through a `10-ssd.conf` drop-in on the mount unit. The hard-disk original stays in place but **is no longer updated**. This folder has never been in the restic backup.
+
+**数据核对 / Data checks**：4 个旧请求都没有写入数据。全新审计为 `strict-pass`：归档 3,439 条全部一致，缺失 0，错配 0，待导入 0。 / None of the 4 old requests wrote any data. A fresh audit returned `strict-pass`: 3,439 of 3,439 archived items verified, 0 missing, 0 mismatched, 0 left to import.
+
+**结案记录 / Closing records**：OLD 的 `~/.hermes/cache/legacy-memory-maintenance/<action>.private.json.<请求编号 request id>.reconciled.json`。原请求、失败回执和提交日志都保留。 / The original requests, failure receipts and submission journals are all kept.
+
+**备份与回滚 / Backups and rollback**：NEW `/mnt/data/upgrades/20261224-cold-repair/`，OLD `~/.hermes/scripts/.backup-20261224-cold-repair/`，内有原文件、`SHA256SUMS`、`cascade.py`、`install.py`。退回时两台的文件要一起退，并先暂停冷库任务。退回硬盘前，要先把固态硬盘上的新数据复制回去。 / Both hold the original files, `SHA256SUMS`, `cascade.py` and `install.py`. Roll back both servers together, with the cold jobs paused. Before going back to the hard disk, copy the newer SSD data back first.
+
+**定时运行验证 / Scheduled runs**：20:25–20:40 PST，导入、进度、审计、完成通知、镜像同步和原请求核查 6 个任务都按计划自动运行成功。 / Between 20:25 and 20:40 PST the import, progress, audit, completion, mirror-sync and request-check jobs all succeeded on schedule.
+
+**尚未解决 / Still open**
+- 冷库的最新数据现在只在固态硬盘上，硬盘副本停在 12-24。需要加一个定期复制到硬盘的任务。 / The latest cold data now exists only on the SSD; the hard-disk copy stops at 12-24. A regular copy to the hard disk is needed.
+- `session_to_gbrain.py` 写入时，GBrain 0.60 因缺少 `Accept` 头拒绝 MCP 请求（406），程序随后自动改用命令行，读取实测 0.1 秒可用。修复后还没有新会话需要导入，所以**写入路径尚未在真实数据上验证**。 / For writes, GBrain 0.60 refuses this script's MCP requests (406, missing `Accept` header) and it falls back to the command line, where a read took 0.1 s. Nothing new has needed importing since the repair, so **the write path is not yet proven on real data**.
+- `legacy_gbrain_safe_maintenance.py` 里 `/usr/local/bin/gbrain` 的哈希在升级后过期，安全维护会拒绝运行；不在批准范围内，未改。 / Its hash for `/usr/local/bin/gbrain` is out of date since the upgrade, so safe maintenance will refuse to run. Outside the approved scope; not changed.
+- `/opt/hermes-admin-v1/cold-storage-*/cold_restore_core.py` 是 12-12 那次迁移的一次性工具，仍记录旧哈希，按历史记录保留。 / A one-off tool from the 12-12 move; it still holds the old hashes and is kept as a historical record.
 
 ---
 
