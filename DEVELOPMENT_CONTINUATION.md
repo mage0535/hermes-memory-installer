@@ -440,6 +440,11 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 
 唯一一次命中出现在近一半页面没有向量的那天，竞争页面少了，很可能因此才排到第 2。补齐向量后回到了原来的水平，并没有让检索变差。这是补向量之前就有的排序问题。下一步：先用一组问题测出整体命中率，再决定是否调参；不要只针对这一题调整。 / The only hit came on the day nearly half the pages had no vector, so it probably ranked 2nd because it had fewer competitors. Restoring the vectors returned results to the earlier level rather than making search worse. The ranking weakness predates the backfill. Next: measure the hit rate over a set of questions before any tuning; do not tune for this one question.
 
+### 10.18 两个一次性失败：GPU 关机保险、OLD 线路检查（2026-12-24 18:30 PST） / Two one-off failures: GPU shutdown guard and OLD egress check
+
+- **NEW `bg-deploy-stop-guard-1798161994.service`（同事的临时任务 / a colleague's one-off）**：18:11 PST 运行时报 `No module named 'batch_dh'`。命令里的 `PYTHONPATH` 写的是 `/mnt/data/digital-person-s0`，而正式网关服务用的是 `/opt/batch-dh-gateway:/opt/batch-dh`。主机当时已关机，每分钟一次的 `digital-24g-watchdog` 也确认是 Stopped。没有找到生成这条命令的脚本，可能是手工输入的。未改动，失败记录保留。**以后再用这条命令，请改成上面的正确路径。** / It ran at 18:11 PST and failed with `No module named 'batch_dh'`: its `PYTHONPATH` names `/mnt/data/digital-person-s0`, while the real gateway service uses `/opt/batch-dh-gateway:/opt/batch-dh`. The host was already off, and the once-a-minute `digital-24g-watchdog` also reports Stopped. No script that generates the command was found, so it may have been typed by hand. Nothing changed; the failed record is kept. **Use the correct path above if the command is reused.**
+- **OLD `egress-static-check.service`**：18:15 PST 时 `xray-us.json:us-backup` 的 Cloudflare 请求没有响应，Google 和 GitHub 正常。3 轮只读重测全部通过，随后重跑了正式检查。该检查每条线路只测一次，偶发超时也会报警；未修改脚本。 / At 18:15 PST the Cloudflare request through `xray-us.json:us-backup` got no response, while Google and GitHub worked. Three read-only retests all passed, and the official check was then rerun. The check probes each route only once, so a brief timeout can raise an alarm; the script was not changed.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
