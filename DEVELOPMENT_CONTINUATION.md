@@ -466,8 +466,9 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 
 **定时运行验证 / Scheduled runs**：20:25–20:40 PST，导入、进度、审计、完成通知、镜像同步和原请求核查 6 个任务都按计划自动运行成功。 / Between 20:25 and 20:40 PST the import, progress, audit, completion, mirror-sync and request-check jobs all succeeded on schedule.
 
+**冷库副本 / Cold-store copy**：NEW 新增 `hermes-cold-store-copy.timer`，每天 10:41 PST（18:41 UTC）在冷库锁下把固态硬盘数据复制到硬盘的 `cold-control-r2-daily`，并逐字节比对两个数据库。首次 25 秒，再次 2 秒。只保留最新一份，不能防误改；12-24 的原件单独保留。 / New `hermes-cold-store-copy.timer` on NEW copies the SSD data to `cold-control-r2-daily` on the hard disk every day at 10:41 PST (18:41 UTC), under the cold-store lock, and compares both databases byte for byte. First run 25 s, second 2 s. It keeps only the latest copy, so it does not protect against bad edits; the 12-24 original is kept separately.
+
 **尚未解决 / Still open**
-- 冷库的最新数据现在只在固态硬盘上，硬盘副本停在 12-24。需要加一个定期复制到硬盘的任务。 / The latest cold data now exists only on the SSD; the hard-disk copy stops at 12-24. A regular copy to the hard disk is needed.
 - `session_to_gbrain.py` 写入时，GBrain 0.60 因缺少 `Accept` 头拒绝 MCP 请求（406），程序随后自动改用命令行，读取实测 0.1 秒可用。修复后还没有新会话需要导入，所以**写入路径尚未在真实数据上验证**。 / For writes, GBrain 0.60 refuses this script's MCP requests (406, missing `Accept` header) and it falls back to the command line, where a read took 0.1 s. Nothing new has needed importing since the repair, so **the write path is not yet proven on real data**.
 - `legacy_gbrain_safe_maintenance.py` 里 `/usr/local/bin/gbrain` 的哈希在升级后过期，安全维护会拒绝运行；不在批准范围内，未改。 / Its hash for `/usr/local/bin/gbrain` is out of date since the upgrade, so safe maintenance will refuse to run. Outside the approved scope; not changed.
 - `/opt/hermes-admin-v1/cold-storage-*/cold_restore_core.py` 是 12-12 那次迁移的一次性工具，仍记录旧哈希，按历史记录保留。 / A one-off tool from the 12-12 move; it still holds the old hashes and is kept as a historical record.
