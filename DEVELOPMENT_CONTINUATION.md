@@ -473,6 +473,26 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 - `legacy_gbrain_safe_maintenance.py` 里 `/usr/local/bin/gbrain` 的哈希在升级后过期，安全维护会拒绝运行；不在批准范围内，未改。 / Its hash for `/usr/local/bin/gbrain` is out of date since the upgrade, so safe maintenance will refuse to run. Outside the approved scope; not changed.
 - `/opt/hermes-admin-v1/cold-storage-*/cold_restore_core.py` 是 12-12 那次迁移的一次性工具，仍记录旧哈希，按历史记录保留。 / A one-off tool from the 12-12 move; it still holds the old hashes and is kept as a historical record.
 
+### 10.20 记忆索引重建已恢复，两个旧请求保留（2026-12-24 22:25 PST） / Memory index rebuild works again; two old requests left as they are
+
+**根因 / Root cause**：**[已证实 / confirmed]** OLD 的 `state.db` 在 2026-12-18 22:03 PST 被整体换成新文件，inode 由 538956 变为 4388210，而 `natural_rebuild_folder` 要求与上一轮是同一个文件，于是每次都拒绝。谁换的、为什么换，没有查到。注意：最后一次成功是 12-02 14:07 PST，比换文件早 16 天；中间这段时间为什么没有成功，没有单独查明。 / `state.db` on OLD was replaced with a new file on 2026-12-18 at 22:03 PST, and `natural_rebuild_folder` requires the same file as the previous cycle, so it refused every run. Who replaced it and why is unknown. Note that the last success was 12-02 at 14:07 PST, 16 days before the replacement; why nothing succeeded in between was not established separately.
+
+**数据核对 / Data check**：与 12-13 03:21 CST 的 restic 备份逐条比较，421,991 条消息（会话、角色、正文、时间、工具调用）和 4,795 个会话编号，缺失 0，消息改动 0。有 2 个 8 月会话的计数比实际存的多 82 条，备份里已经如此，与换文件无关。12-13 之后到换文件之间的消息没有备份可以逐条比较。 / Compared row by row with the restic backup of 12-13 03:21 CST: 421,991 messages (session, role, content, time, tool calls) and 4,795 session ids, 0 missing, 0 messages changed. Two August sessions record 82 more messages than are stored; the backup already shows this, so the replacement did not cause it. Messages between 12-13 and the replacement could not be compared row by row.
+
+**改动 / Change**（OLD）：`legacy_governance_client.py` 加了 `VERIFIED_REPLACEMENT`，只在上一轮编号、旧 inode、新 inode 三者都吻合时放行一次；数量只增不减的检查不变。副本上 6 项测试通过（1 项放行，5 项拒绝）。同步更新 `/etc/hermes/legacy-governance-control.private.json` 和 pin 基线，pin 仍为 312/2/0。**以后若再换 `state.db`，重建会再次停下，这是有意保留的：先核对数据，再更新这个常量。** / `VERIFIED_REPLACEMENT` lets the rebuild through only when the previous request, old inode and new inode all match; the counts-must-not-shrink checks are unchanged. 6 tests passed on a copy (1 accepted, 5 refused). The control file and pin baseline were updated and pins are still 312/2/0. **If `state.db` is ever replaced again the rebuild will stop again, by design: check the data first, then update this constant.**
+
+**验证 / Verification**：正式定时任务连续两轮 `completed`，22:08:29 和 22:23:37 PST。 / Two scheduled runs in a row ended `completed`, at 22:08:29 and 22:23:37 PST.
+
+**备份与回滚 / Backup and rollback**：`~/.hermes/scripts/.backup-20261224-governance/`（`files/`、`SHA256SUMS`、`make.py`、`install.py`）。
+
+**两个旧请求：保留，未结案 / Two old requests: left open**
+- `legacymem_006c1238…`（`recent sessions`）：NEW 上记录为 `failed`，退出码 2，标准输出和错误都为空。 / Recorded as `failed` on NEW, exit code 2, with empty output.
+- `legacymem_1f847b8b…`（`朋友关系`）：输入包已送到 NEW，但任务从未提交。 / The input packet reached NEW but the job was never submitted.
+- 现有机制都不适用：`_readonly_record_settled` 只用于新同步协议的记录，这两条都不是；`admit_unsubmitted_recovery` 要求 NEW 上没有输入包，而 `1f847b8b` 的输入包存在；`admit_pre_native_recovery` 只认另一个请求。 / No existing mechanism fits: `_readonly_record_settled` is only reached for new sync-protocol records; `admit_unsubmitted_recovery` needs NEW to hold no input packet, but this one exists; `admit_pre_native_recovery` accepts only one other request.
+- 每次验收都会用相同状态重写这两条的 `latest.private.json`，文件时间会变，内容状态不变。 / Every acceptance check rewrites their `latest.private.json` with the same state, so the file times change.
+
+**验收 / Acceptance**：`sidecar_acceptance_check.py --mode full` 为 `ok: false`，10 题中 8 题正常，失败的就是上面两题。**目标 10/10 没有达到**，要解决需要负责人批准新增结案机制。没有回滚索引修复，因为这两题的失败与它无关。 / Returned `ok: false`: 8 of 10 questions work and the two failures are the ones above. **The 10/10 target was not met**; it needs the owner's approval for a new closing mechanism. The index fix was not rolled back because it does not cause these two failures.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->
