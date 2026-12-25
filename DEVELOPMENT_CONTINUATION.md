@@ -493,6 +493,16 @@ NEW 的 `batch-dh-gateway-backup.service` 是同事当天新加的任务。本�
 
 **验收 / Acceptance**：`sidecar_acceptance_check.py --mode full` 为 `ok: false`，10 题中 8 题正常，失败的就是上面两题。**目标 10/10 没有达到**，要解决需要负责人批准新增结案机制。没有回滚索引修复，因为这两题的失败与它无关。 / Returned `ok: false`: 8 of 10 questions work and the two failures are the ones above. **The 10/10 target was not met**; it needs the owner's approval for a new closing mechanism. The index fix was not rolled back because it does not cause these two failures.
 
+### 10.21 OLD 健康检查偶发误报：已加复查（2026-12-25 02:45 PST） / OLD health check false alarms: recheck added
+
+**现象 / Symptom**：OLD 的 `hermes-memory-health.service` 在 12-25 02:02 PST 报 `sidecar_degraded:embedder`，重跑正常；12-24 07:47 PST 也有过一次。 / It reported the embedder degraded at 02:02 PST and passed on a rerun; the same happened on 12-24 at 07:47 PST.
+
+**原因 / Cause**：OLD 的 8766（嵌入）和 8890（Hindsight）都经 SSH 转发到 NEW。3.5 分钟内两个端口各测 59 次，全部返回 200，中位数约 1 秒，但各有 1 次超过 4 秒（4.05 和 5.12）。`memory_health` 对每个组件限时 4 秒且只试一次，偶发变慢就算故障，并保持失败到下个整点。为什么偶尔变慢未查明。 / Both ports are relayed to NEW over SSH. 59 requests to each over 3.5 minutes all returned 200 with a median of about 1 s, but one on each port took over 4 s (4.05 and 5.12). `memory_health` allows 4 s and tries once, so one slow reply counted as a fault until the next hourly run. Why replies are occasionally slow is not established.
+
+**改动 / Change**：`scripts/memory_healthcheck.py` 发现 sidecar 异常时，30 秒后复查一次，两次都异常才报警；首次结果写入日志（`sidecar_first_attempt`）和报告（`first_attempt`），抖动仍可追查。两台已部署，不受 pin 保护，备份为同目录的 `memory_healthcheck.py.bak-20261225`。 / A sidecar problem is now rechecked once after 30 s and alerts only if it persists. The first result is still logged and saved in the report. Deployed on both servers; the file is not pinned.
+
+**验证 / Verification**：新增 3 项测试；OLD 上把嵌入地址指向无效端口，两次都失败，仍返回 1；部署后的首次正式运行正好遇到一次抖动，复查后通过。 / 3 new tests. On OLD, a dead embedder address failed both attempts and still exited 1. The first real run after deployment hit a blip and passed on the recheck.
+
 ---
 
 <!-- Historical Archive Below / 以下为历史连续开发归档记录 -->

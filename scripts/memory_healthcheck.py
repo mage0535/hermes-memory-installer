@@ -25,9 +25,11 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SYNC_STALE_HOURS = 2.0
+RECHECK_SECONDS = 30
 
 
 def probe_sidecar(launcher: str, allow_degraded: set[str] | None = None) -> tuple[list[str], dict]:
@@ -47,6 +49,17 @@ def probe_sidecar(launcher: str, allow_degraded: set[str] | None = None) -> tupl
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as exc:
         return [f"sidecar_probe_error:{type(exc).__name__}"], {}
     return ["sidecar_no_health_reply"], {}
+
+
+def probe_sidecar_confirmed(launcher: str, allow_degraded: set[str] | None = None) -> tuple[list[str], dict]:
+    """Probe again once before reporting: one slow cross-server reply is not an outage. The blip stays in the report."""
+    problems, info = probe_sidecar(launcher, allow_degraded)
+    if not problems:
+        return problems, info
+    print(json.dumps({"sidecar_first_attempt": problems}), flush=True)
+    time.sleep(RECHECK_SECONDS)
+    again, info = probe_sidecar(launcher, allow_degraded)
+    return again, info | {"first_attempt": problems}
 
 
 def check_sync(sync_db: Path, now: dt.datetime) -> tuple[list[str], dict]:
@@ -111,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     problems: list[str] = []
     details: dict = {}
     for name, (probs, info) in (
-        ("sidecar", probe_sidecar(args.launcher, set(args.allow_degraded)) if args.launcher else ([], {"skipped": "no launcher"})),
+        ("sidecar", probe_sidecar_confirmed(args.launcher, set(args.allow_degraded)) if args.launcher else ([], {"skipped": "no launcher"})),
         ("sync", check_sync(Path(args.sync_db), now) if args.sync_db else ([], {"skipped": "no sync db"})),
         ("units", check_units(set(args.ignore_unit))),
         ("pins", check_pins(args.expect_pins)),
