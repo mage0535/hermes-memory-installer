@@ -18,6 +18,7 @@ Environment / flags:
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import datetime as dt
 import json
 import os
@@ -66,9 +67,8 @@ def check_sync(sync_db: Path, now: dt.datetime) -> tuple[list[str], dict]:
     if not sync_db.is_file():
         return [], {"skipped": "no sync db"}
     try:
-        conn = sqlite3.connect(f"file:{sync_db}?mode=ro", uri=True, timeout=10)
-        meta = dict(conn.execute("SELECT key, value FROM sync_meta"))
-        conn.close()
+        with closing(sqlite3.connect(f"file:{sync_db}?mode=ro", uri=True, timeout=10)) as conn:
+            meta = dict(conn.execute("SELECT key, value FROM sync_meta"))
         stats = json.loads(meta.get("last_sync_stats") or "{}")
     except (sqlite3.Error, ValueError) as exc:
         return [f"sync_db_error:{type(exc).__name__}"], {}
@@ -87,14 +87,30 @@ def check_sync(sync_db: Path, now: dt.datetime) -> tuple[list[str], dict]:
     return problems, {k: stats.get(k) for k in ("hindsight_pushed", "hindsight_failed", "hindsight_delete_failed")} | {"last_sync_at": last}
 
 
+def _is_transient_unit(unit: str) -> bool:
+    """Return True when systemd marks *unit* as a one-off transient ``systemd-run`` unit."""
+    try:
+        res = subprocess.run(
+            ["systemctl", "show", "-p", "Transient", "--value", unit],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return res.stdout.strip().lower() == "yes"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def check_units(ignore: set[str]) -> tuple[list[str], dict]:
     if not shutil.which("systemctl"):
         return [], {"skipped": "no systemctl"}
     out = subprocess.run(["systemctl", "--failed", "--no-legend", "--plain"], capture_output=True, text=True, timeout=20).stdout
     failed = [line.split()[0] for line in out.splitlines() if line.strip()]
-    # Skip our own unit and transient one-off ``systemd-run`` units (run-*.service): not services.
-    bad = [u for u in failed if u not in ignore and not u.startswith(("hermes-memory-health", "run-"))]
-    return [f"unit_failed:{u}" for u in bad], {"failed": failed}
+    # Skip our own unit and transient one-off ``systemd-run`` units (unnamed run-* or named Transient=yes).
+    transient = [u for u in failed if u.startswith("run-") or _is_transient_unit(u)]
+    transient_set = set(transient)
+    bad = [u for u in failed if u not in ignore and u not in transient_set and not u.startswith("hermes-memory-health")]
+    return [f"unit_failed:{u}" for u in bad], {"failed": failed, "transient_ignored": transient}
 
 
 def check_pins(expect: str) -> tuple[list[str], dict]:

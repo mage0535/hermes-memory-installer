@@ -102,7 +102,7 @@ def migrate_legacy_sleep_rows(store: LiteMemoryStore, *, dry_run: bool = False) 
     human fact with the same key), without the ``unverified`` tag, and gave procedures a
     self-awarded success. Idempotent: only rows whose fact_key lacks the ``sleep:`` prefix move.
     """
-    with store._connect() as conn:
+    with closing(store._connect()) as conn:
         rows = conn.execute(
             "SELECT memory_id, kind, fact_key, tags_json FROM memories "
             "WHERE source = 'sleep_consolidator' AND fact_key != '' AND fact_key NOT LIKE 'sleep:%'"

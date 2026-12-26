@@ -496,7 +496,14 @@ def serve_http(host: str = "127.0.0.1", port: int = 8795, token: str = "") -> in
             if token and not hmac.compare_digest(auth, f"Bearer {token}"):
                 self._send(401, {"error": "unauthorized"})
                 return
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self._send(400, {"error": "invalid_content_length"})
+                return
+            if length < 0 or length > 2 * 1024 * 1024:
+                self._send(413, {"error": "payload_too_large"})
+                return
             if length <= 0 or length > 1_048_576:
                 self._send(400, {"error": "invalid_content_length"})
                 return

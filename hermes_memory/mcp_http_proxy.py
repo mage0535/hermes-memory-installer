@@ -45,8 +45,11 @@ def serve_proxy() -> int:
                 ensure_ascii=False,
             )
         if reply:
-            sys.stdout.write(reply + "\n")
-            sys.stdout.flush()
+            try:
+                sys.stdout.write(reply + "\n")
+                sys.stdout.flush()
+            except BrokenPipeError:
+                return 0
     return 0
 
 
